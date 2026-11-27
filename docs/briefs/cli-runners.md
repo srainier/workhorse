@@ -153,3 +153,32 @@ in).
 - Codex may be used only for short smoke tests with trivial prompts. Building and
   reviewing use Claude.
 - Don't edit `~/.codex` or `~/.claude`. If setup there is needed, document it for the user.
+
+## Decisions after plan review round 1 (from the user, November 27, 2026)
+
+These add to the requirements above and win where they differ. The user considered the
+size of the round 1 draft plan (nine tasks) and chose to keep its structure: the CLI
+probe, three launcher tasks, and separate spec, orchestrator, entry-point, smoke and
+end-to-end tasks.
+
+- **D-A. No sandbox escape (required).** A sandboxed Codex orchestrator must not be able
+  to edit the launcher, its libraries or `config.md`. Verify by testing which paths are
+  writable, including the session's working directory.
+- **D-B. Codex work runs.** A Codex work run whose task names a workspace is launched
+  through the CLI by default, with write access limited to that run's job files and
+  workspaces. Native is opt-in, with the sandbox setup documented. If Codex writing proves
+  too hard, the acceptable fallback is Claude doing the work and Codex reviewing through
+  the CLI with its output captured to a file; report that clearly rather than hiding it.
+- **D-C. Progress.** Keep the background supervisor (start, wait, status). The user also
+  wants live progress from CLI runs: stream each CLI's events to the run's log, and have
+  `status` and `wait` show each run's latest activity, which the orchestrator relays. Typing
+  into a running CLI run is out of scope; a run that needs the user halts with its
+  questions and the job is resumed.
+- **D-D. Folder protections are optional.** The allow-list of workspace roots
+  (`allowed_workspace_roots`) and any further protective layers beyond D-A and R6 are a
+  separate task, last in the plan, with nothing depending on it. Its first action is to
+  halt with `needs-human` and ask the user whether to do it. The user either records
+  approval in the task file and resumes, or removes the task. Earlier tasks and the
+  end-to-end report must not rely on it.
+- **D-E. Claude reviewer sandbox.** Keep the OS-level Bash sandbox for Claude CLI review
+  and decide runs, with a test showing that it actually blocks workspace writes.
