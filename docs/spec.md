@@ -221,7 +221,7 @@ An output file is **valid** when all of these hold:
   `decision` `revise`, `proceed`, `reject` or `halt` (`halt` also needs `halt_reason`).
 
 Other malformation (missing counts, counts that don't add up, a missing `rejection` type)
-is not a validity failure; it is the existing decider case (§10). A captured response may
+is not a validity failure; it is the existing decider case (§14). A captured response may
 have blank lines around it or one enclosing code fence, which the launcher strips; any
 other text before the frontmatter makes it invalid.
 
@@ -343,9 +343,10 @@ For the resolved provider `P`, walk the **levels** of the run's kind, highest fi
 | `review` | reviewer entry, reviewer type, project `defaults`, config `defaults` |
 | `decide` | task, `decider` type, project `defaults`, config `defaults` |
 
-A task's `model`, `effort` and blocks apply to its work and decide runs, not to its reviews
-(that is how reviews have always been briefed: task 001 of the job that built this had
-`model: opus` and its reviews ran `sonnet`).
+A task's `model`, `effort` and blocks apply to its work and decide runs, not to its reviews;
+a reviewer entry applies to its review only. This is how the earlier rule "the task (or the
+reviewer entry within the task)" reads: work and decide runs take the task, reviews take the
+reviewer entry.
 
 - **Model**: at each level, if the level's `P` block has `model`, take it. Otherwise, if the
   level's flat `model` is present and belongs to `P` (or is `default`), take it. Otherwise
@@ -407,8 +408,7 @@ Sources, read 2026-11-27:
   suffixed forms such as `opus[1m]` resolve to `cli`); a per-invocation `effort` parameter
   accepts `low`, `medium`, `high`, `xhigh`, `max` and "requires Claude Code v2.1.292 or
   later". An orchestrator whose spawn tool has no effort parameter passes
-  `--no-native-effort`. The same enums appear in the spawn tool's schema in the Claude Code
-  session that wrote this. **Untested:** that a spawned subagent actually runs on the
+  `--no-native-effort`. **Untested:** that a spawned subagent actually runs on the
   requested model and effort.
 - Codex, <https://learn.chatgpt.com/docs/agent-configuration/subagents>: model and effort
   for a spawn can only be requested in prose, or set in custom agent files and `[agents]`
@@ -495,7 +495,8 @@ sets provider fields. Values are written `provider / model / effort / launch (re
 
 Files valid before this change stay valid and mean the same for a Claude-only setup
 (provider `orchestrator` → `claude` from a Claude Code orchestrator, flat Claude models,
-native launch), with one exception: **reviews now run on the other provider by default**
+native launch, and the model levels of §7.5, which state the earlier rule per run kind),
+with one exception: **reviews now run on the other provider by default**
 (`review_provider: other`), including the `000-plan` plan review. A setup with only a Claude
 subscription would then halt on the first review with a CLI failure. To turn it off, set
 `review_provider: same` in `config.md` `defaults` (everywhere), `project.md` `defaults` (one
@@ -632,8 +633,9 @@ workspace `WS` of kind `git`:
 
 **Claude:** from `<run>/work`, the review flags with `--permission-mode acceptEdits
 --permission-prompts none --tools Read,Grep,Glob,Bash,Edit,Write --allowedTools Read Grep
-Glob Bash "Edit(/<each writable job file or workspace root>/**)"` (the output file as an
-exact path), and settings JSON with the same `sandbox` keys plus
+Glob Bash "Edit(//<path>/**)"` for each writable job directory and workspace root and
+`"Edit(//<path>)"` for the output file, where `//<path>` is the absolute path written with
+a leading `//` (Claude reads a single leading `/` as relative to the settings file), and settings JSON with the same `sandbox` keys plus
 `"filesystem":{"allowWrite":[<writable roots>],"denyWrite":[<protected paths>]}`. Claude's
 Write and Edit tools also refuse every path under `.git` as a sensitive file. The settings
 JSON is built by code and passed inline (malformed JSON is taken as a file path).
@@ -695,8 +697,10 @@ the sandboxed session can set may decide what they trust:
   the run is refused.
 - **Environment** for the CLI is built from an allow-list: `PATH` (filtered as above),
   `HOME` (from the password database), `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`,
-  `TERM`, and `TMPDIR` set to the system's per-user temp directory. Nothing else is
-  inherited, in particular not `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `HARNESS_HOME` or API
+  `TERM`, and `TMPDIR` set to the system's per-user temp directory (this exact list is
+  untested; tasks 004 and 008 may adjust it, e.g. add `SHELL`, without it counting as a
+  deviation, as long as no variable that selects configuration, credentials or a data root
+  is added). Nothing else is inherited, in particular not `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `HARNESS_HOME` or API
   keys. A user who needs one configures a wrapper script in `clis`.
 - **Brief values** go into a command only after validation (provider, model, effort and
   paths); no brief text is ever an argument.
@@ -704,7 +708,8 @@ the sandboxed session can set may decide what they trust:
 **Refused writable roots.** After `realpath`, every writable root (workspace, derived git
 directory and job path) is refused if it is or contains the home directory, or is, contains
 or lies inside the launcher's repo, the data root, `~/.claude` or `~/.codex`. The only
-exceptions inside the data root are the run's own job files and its own `work/`; never its
+exceptions inside the data root are the run's own job files and its own `work/` (and its
+`stage/`, if staged writes were ever used; they are not, §3.1); never its
 `private/`, another run's directories or a parent of these. Workspaces and git directories
 are also refused if they are or lie inside a hidden directory directly under home,
 `~/Library` or a temporary directory, or contain a CLI executable the launcher would run or
@@ -884,12 +889,15 @@ superseded with cause `failed` and the job halts with `error`, `category: invali
 
 1. Read `config.md`, `project.md` and the job's `job.md`. A Codex orchestrator also checks
    its working directory and runs `check-sandbox` (§9.7).
-2. If `job.md` says `halted` and the person asks to resume: supersede, with cause `halt` or
-   `failed`, any unsuperseded run output that caused the halt and is still in place (jobs
-   halted by earlier harness versions), then set `status: running`. If `job.md` says
-   `running` but an unsuperseded output with `status: halt` or `decision: halt`, or an
-   unsuperseded `failed` CLI run, is found, the session died before halting: supersede it and
-   halt now. (A person who sets `status: running` by hand instead of asking gets this case.)
+2. If `job.md` says `halted` and the person asks to resume: supersede, with cause `halt`,
+   any current output still in place with `status: halt` or `decision: halt` (jobs halted by
+   earlier harness versions), and with cause `failed` any current `failed` CLI run; then set
+   `status: running`. Rejections (`verdict: reject`, `decision: reject`) are never
+   superseded (§11.4); a task rejected as `blocked` or `attempts-exhausted` stays rejected
+   unless the person resets it. If `job.md` says `running` but such a halting output or failed
+   CLI run is found, the session died before halting: once no run of the round is running,
+   supersede it and halt. (A person who sets `status: running` by hand instead of asking
+   gets this case.)
 3. For every current brief in the job, by state:
    - `running`: wait for it (§12.3). Never start a second copy.
    - `succeeded`: use it.
@@ -1107,5 +1115,4 @@ records and update context; it is not part of the harness yet.
 - Compacting job history
 - Learning and updating context from job results
 - Automatic fallback between providers, and providers other than Claude and Codex
-- Optional folder protections, such as an allow-list of workspace roots (task 010 of the job
-  that built CLI runners; only if the user approves)
+- Optional folder protections, such as an allow-list of workspace roots
