@@ -109,7 +109,8 @@ class ScratchCase(unittest.TestCase):
         git("worktree", "add", "-q", path, cwd=repo)
         return path
 
-    def brief(self, kind="work", provider="claude", reviewer="review", **fields):
+    def brief(self, kind="work", provider="claude", reviewer="review", overrides=None,
+              **fields):
         if kind == "work":
             name, rel_dir = "work", ROUND
         elif kind == "decide":
@@ -127,6 +128,7 @@ class ScratchCase(unittest.TestCase):
             "started": "2026-11-27T12:00",
         }
         base.update(fields)
+        base.update(overrides or {})
         base = {k: v for k, v in base.items() if v is not _DROP}
         return self.write(os.path.join(self.task_dir, rel_dir, name + ".brief.md"),
                           document(base))

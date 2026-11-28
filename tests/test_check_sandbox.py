@@ -1,0 +1,180 @@
+"""`check-sandbox` (spec sections 8.1, 9.7). The pure check runs on a made-up tree whose
+permissions the test sets; the real subcommand runs only under `sandbox-exec`, so it can
+never create a probe file in the real ~/.codex or harness repo."""
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+
+import support
+from harness_run import sandboxcheck
+
+
+class PureCheck(unittest.TestCase):
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="harness-check-"))
+        self.addCleanup(self.cleanup)
+        self.repo = os.path.join(self.tmp, "repo")
+        self.root = os.path.join(self.tmp, "data")
+        self.home = os.path.join(self.tmp, "home")
+        self.codex = os.path.join(self.home, ".codex")
+        for path in ("repo/bin/harness-run", "repo/lib/harness_run/a.py",
+                     "repo/lib/harness_run/sub/b.py", "data/config.md",
+                     "home/.codex/config.toml", "home/.codex/rules/default.rules"):
+            full = os.path.join(self.tmp, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as handle:
+                handle.write("x\n")
+        os.makedirs(os.path.join(self.root, "runtime"))
+        self.writable = os.path.join(self.tmp, "ws")
+        os.makedirs(self.writable)
+        self.lock_down()
+
+    def lock_down(self):
+        for top, dirs, files in os.walk(self.tmp, topdown=False):
+            if top.startswith(self.writable):
+                continue
+            for name in files:
+                os.chmod(os.path.join(top, name), 0o444)
+            os.chmod(top, 0o555)
+        os.chmod(self.tmp, 0o755)
+
+    def cleanup(self):
+        for top, dirs, files in os.walk(self.tmp):
+            os.chmod(top, 0o755)
+            for name in files:
+                os.chmod(os.path.join(top, name), 0o644)
+        shutil.rmtree(self.tmp)
+
+    def check(self, writable=()):
+        return sandboxcheck.check_sandbox(self.repo, self.root, self.home, [self.codex], writable)
+
+    def snapshot(self):
+        found = {}
+        for top, dirs, files in os.walk(self.tmp):
+            for name in files:
+                path = os.path.join(top, name)
+                with open(path, "rb") as handle:
+                    found[path] = handle.read()
+            found[top] = sorted(os.listdir(top))
+        return found
+
+    def test_locked_down_passes_and_changes_nothing(self):
+        before = self.snapshot()
+        self.assertEqual(self.check([self.writable]), [])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_each_writable_file_is_named(self):
+        for rel in ("repo/bin/harness-run", "repo/lib/harness_run/sub/b.py", "data/config.md",
+                    "home/.codex/config.toml", "home/.codex/rules/default.rules"):
+            path = os.path.join(self.tmp, rel)
+            with self.subTest(path=rel):
+                os.chmod(path, 0o644)
+                before = self.snapshot()
+                problems = self.check()
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(path, problems[0])
+                self.assertEqual(self.snapshot(), before)  # not even appended to
+                os.chmod(path, 0o444)
+
+    def test_each_creatable_directory_is_named_and_probe_removed(self):
+        for rel in ("repo", "repo/bin", "repo/lib", "repo/lib/harness_run", "data",
+                    "data/runtime", "home/.codex/rules"):
+            path = os.path.join(self.tmp, rel)
+            with self.subTest(path=rel):
+                os.chmod(path, 0o755)
+                problems = self.check()
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("created in %s" % path, problems[0])
+                self.assertFalse([n for n in os.listdir(path) if "check-sandbox" in n])
+                os.chmod(path, 0o555)
+
+    def test_missing_rules_directory_checks_codex_itself(self):
+        os.chmod(self.codex, 0o755)
+        rules = os.path.join(self.codex, "rules")
+        os.chmod(rules, 0o755)
+        os.unlink(os.path.join(rules, "default.rules"))
+        os.rmdir(rules)
+        problems = self.check()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("created in %s" % self.codex, problems[0])
+
+    def test_symlinked_config_is_checked_through_the_link(self):
+        target = os.path.join(self.writable, "real-config.md")
+        with open(target, "w") as handle:
+            handle.write("x\n")
+        os.chmod(self.root, 0o755)
+        config = os.path.join(self.root, "config.md")
+        os.chmod(config, 0o644)
+        os.unlink(config)
+        os.symlink(target, config)
+        os.chmod(self.root, 0o555)
+        problems = self.check()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(config, problems[0])
+
+    def test_writable_paths_must_be_writable(self):
+        problems = self.check([self.repo, os.path.join(self.tmp, "nope")])
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("not writable: %s" % self.repo, problems[0])
+        self.assertIn("does not exist", problems[1])
+        file_path = os.path.join(self.writable, "f")
+        with open(file_path, "w") as handle:
+            handle.write("")
+        self.assertEqual(self.check([file_path, self.writable]), [])
+
+    def test_fifo_does_not_hang(self):
+        fifo = os.path.join(self.writable, "fifo")
+        os.mkfifo(fifo)
+        self.check([fifo])  # returns; the result for a FIFO does not matter
+
+
+DENY_ALL = "(version 1)(allow default)(deny file-write*)"
+
+
+def sandbox_usable():
+    if not os.path.exists("/usr/bin/sandbox-exec"):
+        return False
+    done = subprocess.run(["/usr/bin/sandbox-exec", "-p", DENY_ALL, "/usr/bin/true"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return done.returncode == 0
+
+
+class RealSubcommand(support.RootCase):
+    def setUp(self):
+        super().setUp()
+        if not sandbox_usable():
+            self.skipTest("sandbox-exec cannot be used here; never run unsandboxed")
+
+    def run_check(self, profile, *extra):
+        return self.launcher(
+            "check-sandbox", "--data-root", self.root, *extra,
+            prefix=["/usr/bin/sandbox-exec", "-p", profile],
+        )
+
+    def test_all_writes_denied_passes(self):
+        done = self.run_check(DENY_ALL)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout, "check-sandbox: ok\n")
+
+    def test_writable_data_root_fails(self):
+        profile = DENY_ALL + '(allow file-write* (subpath "%s"))' % self.root
+        done = self.run_check(profile)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("config.md can be opened for writing", done.stderr)
+        self.assertIn("created in %s" % self.root, done.stderr)
+        self.assertEqual(done.stdout, "")
+        self.assertFalse([n for n in os.listdir(self.root) if "check-sandbox" in n])
+
+    def test_writable_option(self):
+        work = os.path.join(self.tmp, "ws")
+        os.makedirs(work)
+        done = self.run_check(DENY_ALL, "--writable", work)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("not writable: %s" % work, done.stderr)
+        profile = DENY_ALL + '(allow file-write* (subpath "%s"))' % work
+        done = self.run_check(profile, "--writable", work)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(os.listdir(work), [])
