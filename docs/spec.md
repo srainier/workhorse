@@ -1242,9 +1242,10 @@ person moves it aside and resumes.
    - `done` or `abandoned`: report it and stop.
 4. **Archive resets** (§10.2) of every task that is `pending` with an `attempts/` directory.
 5. **Make `job.md` match the files** for the running task only: its current attempt and
-   round from the latest unarchived directories, and `done` if its `record.md` says so. This
-   never changes a `pending`, `done` or `rejected` task's status, so it never undoes a reset.
-   If no task is `running`, go to step 8.
+   round from the latest unarchived directories, and `done` if its `record.md` says so (if
+   it says `rejected`, set the task `rejected` and halt with the rejection's reason, §14).
+   This never changes a `pending`, `done` or `rejected` task's status, so it never undoes a
+   reset. If no task is `running`, go to step 8.
 6. **Wait** until no run of the current round is `running` (§12.3). Never start a second
    copy of a running run.
 7. **Classify** each current run of the current round (§11.1):
