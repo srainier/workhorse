@@ -169,8 +169,9 @@ the plan, superseding runs, archiving resets and rejected output).
 output files, `<name>.cli/` contents or context; delete anything.
 
 Before reading any output file, check it is a regular file, not a link:
-`find <file> -type f` prints the path only for a regular file. If it prints nothing, treat
-the file as missing.
+`find <file> -maxdepth 0 -type f` prints exactly that path only for a regular file (without
+`-maxdepth 0` a directory would list the files inside it). If it prints anything else or
+nothing, treat the file as missing.
 
 Every time you write (`created`, `updated`, `started`, log lines, `<time>`) comes from
 `date`, run just before (`date +%Y-%m-%dT%H:%M`; for `<time>`, `date +%Y%m%d-%H%M%S`). Never
