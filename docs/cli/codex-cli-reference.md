@@ -327,7 +327,7 @@ The examples in sections 1-6 use current published documentation and illustrativ
 ```bash
 codex -a never exec --ignore-user-config \
   -c 'default_permissions="work"' \
-  -c 'permissions.work.filesystem={":minimal"="read","/"="read","/abs/repo"="write","/abs/repo/.git"="write","/abs/repo/.git/hooks"="read","/abs/repo/.git/config"="read","/abs/repo/.git/commondir"="read"}' \
+  -c 'permissions.work.filesystem={":minimal"="read","/"="read","/abs/repo"="write","/abs/repo/.git"="write","/abs/repo/.git/hooks"="read","/abs/repo/.git/config"="read","/abs/repo/.git/commondir"="read","/abs/repo/.git/config.worktree"="read"}'  # plus commondir, gitdir, config.worktree "read" for each /abs/repo/.git/worktrees/<n>/ \
   -C /abs/workdir -o /abs/out.md - < prompt.md
 ```
 
@@ -339,8 +339,25 @@ codex -a never exec --ignore-user-config \
   `git commit` ran the planted hook. Also list `<repo>/.git/commondir`,
   `<common>/worktrees/<name>/commondir`, `<common>/worktrees/<name>/gitdir` and
   `<wt>/.git` as `read`. With those, every route tried was denied and commits still worked.
-  `<wt>/.git` is already protected as a `.git` name. The rest of `.git` stays writable.
-  **[tested]**
+  `<wt>/.git` is already protected as a `.git` name. **[tested]**
+- **Other worktrees and `config.worktree` open the same hole.** In a repository whose
+  `.git` is granted, the agent can rewrite `.git/worktrees/<other>/commondir` of another
+  linked worktree, or rename `.git/worktrees/<other>` away and recreate it. With
+  `extensions.worktreeConfig` set, it can create `.git/config.worktree`,
+  `.git/worktrees/<other>/config.worktree` or `<common>/worktrees/<name>/config.worktree`
+  with `core.hooksPath`. A later unsandboxed commit ran the planted hook. List as `read`
+  as well:
+  - `<repo>/.git/config.worktree`;
+  - for every entry `<repo>/.git/worktrees/<n>/`: `commondir`, `gitdir` and
+    `config.worktree`;
+  - for a linked-worktree workspace: `<common>/worktrees/<name>/config.worktree`.
+  A `read` entry for a path that doesn't exist yet is accepted at start and blocks its
+  creation, including by rename. It also blocks renaming its parent directories. With the
+  full list every route tried was denied, commits still worked, and no hook fired.
+  `apply_patch` is refused on these entries too (`patch rejected: writing outside of the
+  project`, stderr only), while a patch to the workspace applies. **[tested]** Build the
+  list from a directory listing of each `worktrees/` before every run. Worktrees the agent
+  adds during the run are not covered. The rest of `.git` stays writable.
 
 - Access values are `read`, `write` and `deny`. `deny` also blocks **reads**, which breaks
   git when used on `.git/config`; use `read` to make a path read-only inside a write area.
@@ -381,7 +398,23 @@ codex -a never exec --ignore-user-config \
   removes the connectors from the session. **[tested offline with `codex debug
   prompt-input`; not tried in `exec`]**
 - `codex debug prompt-input [-c ...] PROMPT` renders the session context the model would
-  see, with no model call. It is useful for checking what loads.
+  see, with no model call. It is useful for checking what loads. It has no `-s` option.
+- **`--disable apps`** (the same as `-c features.apps=false`) removes the app connectors,
+  **`--disable plugins`** removes plugin tools (`mcp__cua_repl` from the computer-use
+  plugin) and plugin skills, and **`-c mcp_servers.<id>.enabled=false`** removes one user
+  MCP server. **`-c 'mcp_servers={}'` removes nothing** (overrides merge), so each server
+  ID in `config.toml` must be named. **[tested offline with `codex debug prompt-input`,
+  with a control; confirmed in one `exec` run]**
+- **REPL MCP tools in a sandboxed session.** With the real user config, a
+  `workspace-write` session has `mcp__node_repl` (from `[mcp_servers.node_repl]`) and
+  `mcp__cua_repl` (computer-use plugin). Their Node `fs` writes followed the session
+  sandbox: inside the working directory they worked, and to an outside file and a
+  stand-in `config.md` they failed with `EPERM`. **[tested, one `exec` run each]** What
+  the computer-use tool can do by operating other apps' UI was not tested. Remove these
+  tools from any session that must stay inside its sandbox.
+- With code mode (`functions.exec`), tool calls nested in a JavaScript cell may produce
+  no item events: in one run a shell call reported by the model left no
+  `command_execution` event. **[observed once]**
 
 ### Events (`exec --json`) **[tested]**
 

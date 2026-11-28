@@ -204,9 +204,20 @@ the run continues.
 - `git commit` works in an added directory and, in a linked worktree, with
   `<common>/worktrees/<name>`, `<common>/objects`, `<common>/refs` and `<common>/logs`
   writable **[tested]**.
-- **`.git/hooks` and `.git/config` are protected only under the working directory.** In a
-  repository granted through `allowWrite` they are writable unless you add them to
-  `denyWrite` **[tested]**.
+- **`.git/hooks` and `.git/config` are protected only under the working directory** (for
+  the Bash sandbox). In a repository granted through `allowWrite` they are writable to
+  Bash unless you add them to `denyWrite` **[tested]**. That `.git/config` is protected
+  when the working directory is itself a repository is documented, not tested here (the
+  working-directory probe wrote only `.git/hooks`, in a directory that was not a
+  repository). The pointer-file redirect below was also not tried with a repository as
+  the working directory, which is how the "Autonomous developer" example runs.
+- **The Edit and Write tools refuse every path under `.git`** as "a sensitive file",
+  including `.git/info/...`, which no rule denies, and a worktree's `.git` file. With
+  `--permission-prompts none` this needs approval and is denied automatically, even with
+  an `Edit(//<repo>/**)` allow rule. It was shown for `commondir`, `gitdir`,
+  `config.worktree`, `config`, `hooks/pre-commit` and `<wt>/.git` (Write on new files,
+  Edit after Read on existing ones) **[tested]**. So for the file tools the boundary
+  under `.git` is this built-in rule. The Bash routes need the `denyWrite` entries below.
 - **Denying `hooks` and `config` is not enough** **[tested]**. With them in `denyWrite`,
   renaming them, renaming a file onto them, `git config`, and renaming `.git` or the common
   directory are all denied. But the agent can still create `<repo>/.git/commondir`, rewrite
@@ -214,10 +225,28 @@ the run continues.
   Each points git at a fake common directory with the agent's own `config` and hooks, and a
   later unsandboxed `git commit` ran the planted hook. Also deny
   `<repo>/.git/commondir`, `<common>/worktrees/<name>/commondir`,
-  `<common>/worktrees/<name>/gitdir` and `<wt>/.git`. With those denied, every route tried
-  was refused and commits still worked. The rest of `.git` stays writable (submodules,
-  `info/`, objects and refs were not probed), so treat git run later in such a repository,
-  outside a sandbox, as running code the agent may have planted.
+  `<common>/worktrees/<name>/gitdir` and `<wt>/.git` **[tested]**.
+- **Other worktrees and `config.worktree` open the same hole** **[tested]**. In a repository
+  whose whole `.git` is granted, the agent can rewrite `.git/worktrees/<other>/commondir`
+  of any *other* linked worktree. With `extensions.worktreeConfig` set, it can also create
+  `.git/config.worktree`, `.git/worktrees/<other>/config.worktree` or, for a linked-worktree
+  workspace, `<common>/worktrees/<name>/config.worktree`, with `core.hooksPath`. A later
+  unsandboxed commit in that worktree ran the planted hook. It can also rename
+  `.git/worktrees/<other>` away and recreate it with a planted `commondir`. Deny these as
+  well:
+  - `<repo>/.git/config.worktree`;
+  - for every entry `<repo>/.git/worktrees/<n>/`: `commondir`, `gitdir` and
+    `config.worktree`;
+  - for a linked-worktree workspace: `<common>/worktrees/<name>/config.worktree`.
+  An entry for a path that doesn't exist yet blocks its creation, including by rename.
+  Denying a file inside `worktrees/<n>/` also blocks renaming `worktrees/<n>` and
+  `worktrees`. With the full list every route tried was refused, commits in both repo
+  kinds still worked, and no hook fired **[tested]**. The list must be built from a
+  directory listing of each `worktrees/` before every run. Worktrees the agent adds during
+  the run are not covered.
+- The rest of `.git` stays writable (submodules, `info/`, objects and refs were not
+  probed), so treat git run later in such a repository, outside a sandbox, as running code
+  the agent may have planted.
 - Under the working directory, `.claude/settings.json`,
   `.claude/settings.local.json`, `.mcp.json`, `.git/hooks` and `.zshrc` are write-protected,
   but `CLAUDE.md` and new files in `.claude/` are writable **[tested]**.
