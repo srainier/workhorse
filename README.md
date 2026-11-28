@@ -195,20 +195,23 @@ claude --model sonnet --permission-mode acceptEdits \
   --settings /Users/you/.harness/claude-orchestrator.json
 ```
 
-If the data root isn't `~/.harness`, change the paths above and put
-`HARNESS_HOME=/Users/you/my-harness` in front of `claude`.
+If the data root isn't `~/.harness`, change the paths above and in the prompts below (you
+can also put `HARNESS_HOME=/Users/you/my-harness` in front of `claude`). Keep the data root
+in the prompts: under these settings the session isn't allowed to read that variable
+without asking you.
 
 For a **new job**, say:
 
 > Read `/Users/you/harness/orchestrator.md` and act as the orchestrator. Use
-> `/Library/Developer/CommandLineTools/usr/bin/python3` as `<python3>`. Start a new job in
-> project `_default`: <your request>
+> `/Library/Developer/CommandLineTools/usr/bin/python3` as `<python3>` and
+> `/Users/you/.harness` as the data root. Start a new job in project `_default`:
+> <your request>
 
 To **resume** (also a job a Codex session started; close that session first):
 
 > Read `/Users/you/harness/orchestrator.md` and act as the orchestrator. Use
-> `/Library/Developer/CommandLineTools/usr/bin/python3` as `<python3>`. Resume job
-> `<job-id>` in project `<project>`.
+> `/Library/Developer/CommandLineTools/usr/bin/python3` as `<python3>` and
+> `/Users/you/.harness` as the data root. Resume job `<job-id>` in project `<project>`.
 
 Notes:
 
@@ -222,6 +225,15 @@ Notes:
   changing a workspace unless you grant it (`permissions.additionalDirectories` and an
   `Edit(//<workspace>/**)` rule, which grant the orchestrator too). Or set `launch: cli`,
   which gives each run its own sandbox.
+- **Native runs reading workspaces.** The settings above give no access to workspaces, so a
+  native run (planner, plan review, native review) that reads one or runs `git` there needs
+  your approval. A headless session (`claude -p`) can't ask: the call is refused and the run
+  goes on without it. To let the session read a workspace, add
+  `"Read(//Users/you/project/**)"` to `allow` (read access for the orchestrator and every
+  native run). That does not allow `git`. **Don't** add rules such as
+  `Bash(git -C /Users/you/project diff *)`: they also allow `git diff --output=<file>`,
+  which writes files outside the workspace (tested). For a review that must see the diff
+  without asking you, set `launch: cli`.
 - **Bash sandbox on** (`/sandbox`, or `sandbox.enabled`): **untested; treat it as
   unsupported.** Seatbelt sandboxes don't nest, so a CLI run launched from inside it is
   likely to fail. If you try, add this key beside `permissions`, so that `start` and `run`

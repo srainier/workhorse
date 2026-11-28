@@ -63,7 +63,9 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
     tests; `docs/cli/`: reference notes on both CLIs.
 - **Data root**: the user's own files. Default `~/.harness`; overridden by the
   `HARNESS_HOME` environment variable for the orchestrator and for `resolve`, `wait`,
-  `status`, `check-sandbox` and `init`. `start` and `run` take it only from `--data-root`
+  `status`, `check-sandbox` and `init`. A Claude Code orchestrator takes a data root named
+  in the user's message first (it may not be allowed to read the variable; if it can't and
+  none is named, it asks). `start` and `run` take it only from `--data-root`
   (§9.6). It must not be inside a temporary directory or inside any directory named
   `projects`.
 - **Config**: `<data root>/config.md`. Its frontmatter records where the harness repo is,

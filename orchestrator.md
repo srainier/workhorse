@@ -28,7 +28,7 @@ Placeholders used below. Use absolute paths, and no trailing `/`.
 | Placeholder | Meaning |
 |---|---|
 | `<harness>` | `harness_path` in `config.md` (the repo holding this file) |
-| `<data root>` | Claude Code: `$HARNESS_HOME`, or `~/.harness`. Codex: the parent of your working directory |
+| `<data root>` | Claude Code: the one the user's message names, else `HARNESS_HOME`, else `~/.harness` (section 2). Codex: the parent of your working directory |
 | `<python3>` | the real Python interpreter, for `start` and `run` only (section 3 below) |
 | `<job dir>` | `<data root>/projects/<project>/jobs/<job-id>` |
 
@@ -48,7 +48,10 @@ Placeholders used below. Use absolute paths, and no trailing `/`.
    `<harness>/bin/harness-run init --data-root <data root>` in an ordinary terminal; a
    sandboxed Codex session can't.
 
-**Claude Code only:** if `<data root>/config.md` doesn't exist, create the data root with
+**Claude Code only:** if the user's message names no data root, read the variable with
+`printenv HARNESS_HOME` (it prints nothing and exits 1 when unset: use `~/.harness`). If you
+aren't allowed to run that, ask the user which data root to use; never assume the default.
+If `<data root>/config.md` doesn't exist, create the data root with
 `<harness>/bin/harness-run init --data-root <data root>`, where `<harness>` is the repo
 holding this file. It never overwrites. Don't build the data root by hand.
 
@@ -166,7 +169,12 @@ the plan, superseding runs, archiving resets and rejected output).
 output files, `<name>.cli/` contents or context; delete anything.
 
 Before reading any output file, check it is a regular file, not a link:
-`test -f <file> && test ! -L <file>`. Otherwise treat it as missing.
+`find <file> -type f` prints the path only for a regular file. If it prints nothing, treat
+the file as missing.
+
+Every time you write (`created`, `updated`, `started`, log lines, `<time>`) comes from
+`date`, run just before (`date +%Y-%m-%dT%H:%M`; for `<time>`, `date +%Y%m%d-%H%M%S`). Never
+estimate one.
 
 ## 5. What the user can ask for
 
@@ -456,7 +464,8 @@ or `halt`), rename **in this order**, skipping what doesn't exist:
 3. `<name>.brief.md` → `<name>.brief.superseded-<cause>-<time>.md` (last: it marks the
    supersede complete)
 
-`.incomplete-` files keep their names. Delete nothing. Never use a superseded file as a
+Use a plain `mv <from> <to>` with no flags (a runtime may refuse flags without approval),
+and only when `<to>` doesn't exist. `.incomplete-` files keep their names. Delete nothing. Never use a superseded file as a
 result. Reviews and decisions that **reject** are not superseded, nor are successful
 reviews of a round where another run halted.
 
