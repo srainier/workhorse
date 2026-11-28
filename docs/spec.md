@@ -777,7 +777,17 @@ no network: the Claude review sandbox denies it (tested); Codex `read-only` is e
     and of the launcher's Python (§9.6). Each is listed as written and `realpath`-ed,
     whether or not it exists. A path that is, contains or lies inside one of the run's own
     writable roots is left out (so a work run, which writes job files, doesn't deny
-    `projects/`). A denied path containing `*`, `?`, `[`, `]`, `{` or `}` refuses the run.
+    `projects/`). Workspaces can't lie in a hidden directory under home or in `~/Library`
+    (§9.6), so an entry under home is left out this way only if the data root is inside it.
+    A denied path containing `*`, `?`, `[`, `]`, `{` or `}` refuses the run.
+  - **Denied paths that are never left out (every Claude run).** `.git` in the run's
+    directory `runtime/<run-id>/`, in `runtime/`, in the data root and in every directory
+    above it up to `/`, along both the path as written and its `realpath`; `.git` in home;
+    and `.git` and `.codex` in the data root's `projects/`. Each is also `realpath`-ed. If
+    one is, contains or lies inside a writable root of the run, the run is refused. This
+    keeps a run whose temp grant is redirected from making a later run's directory, or the
+    orchestrator's start directory, part of a git work tree (§9.9). The run's own `work/`
+    is below all of these and is not covered.
   - **The Claude review sandbox (D-E).** Writes are blocked by the OS-level Bash sandbox,
     not by permission patterns (Bash rules are not a boundary: `git diff --output=` writes
     files). It fails closed (invalid settings or no sandbox: the CLI refuses to start), and a
@@ -1086,26 +1096,29 @@ writing the run's brief (§7.6, §8.2 step 1).
   approves no other escalation (§9.7). Through a Claude CLI run, see the next item.
   `projects/AGENTS.md` is instructions, not a boundary.
 - **Redirected Claude temp directory.** The orchestrator can write `/tmp`, so it could try
-  to replace `/tmp/claude-<uid>` with a link while it launches a Claude run, whose brief it
-  writes. Tested with Claude Code 2.1.332 on a stand-in base directory (task 007; the live
-  directory was never moved): Claude refused to start on a link planted beforehand, but a
-  link swapped in after startup, while Claude waited for its prompt, **did** give the
-  run's shell write access to the link's target (a swap between two Bash calls instead made
-  Claude refuse further sandboxed commands; one test, control without the deny list). With
-  the denied paths of §9.2, writes,
-  creations and renames (an ancestor included) of stand-ins for the launcher, `config.md`,
-  `context/`, `types/`, `~/.codex`, `~/.claude`, `~/.zshenv` and `~/.zprofile` were then
-  refused. What remains if a swap wins: the run can write anything else the user owns that
+  to replace `/tmp/claude-<uid>` with a link while it launches a Claude run, whose brief
+  it writes. Tested with Claude Code 2.1.332 on a stand-in base directory (task 007; the
+  live directory was never moved): Claude refused to start on a link planted beforehand,
+  but a link swapped in after startup, while Claude waited for its prompt, **did** give
+  the run's shell write access to the link's target (a swap between two Bash calls instead
+  made Claude refuse further sandboxed commands; one test, control without the deny list).
+  With the denied paths of §9.2, writes, creations and renames (an ancestor included) of
+  stand-ins for the launcher, `config.md`, `context/`, `types/`, `~/.codex`, `~/.claude`,
+  `~/.zshenv` and `~/.zprofile` were then refused. So was making `.git` (file, directory,
+  rename into place, link or upper-case name) in the run's directory, `runtime/`, the data
+  root, home and `projects/`, and `projects/.codex`, in review and work runs, with a
+  control. What remains if a swap wins: the run can write anything else the user owns that
   is not on the list (other repositories, `~/bin`, a user-writable `/opt/homebrew`, hidden
-  directories such as `~/.cargo`, targets of links *inside* a denied directory, other runs'
-  directories under `runtime/`, new entries at the data root's top level), and Claude's own
-  unsandboxed process writes its temp files into the target. Code run later from such a
-  place runs as the user and could change the launcher. Untested: the live path, how hard a
-  swap is to time against a launched run (whose prompt arrives at once), and links planted
-  inside the directory. Excluding temp from the orchestrator's sandbox
-  (`sandbox_workspace_write.exclude_slash_tmp=true`, with
-  `exclude_tmpdir_env_var=true`) removes the planting step; it is not part of the start
-  command because shell here-documents and `mktemp` then fail (task 007, `codex sandbox`).
+  directories such as `~/.cargo`, targets of links *inside* a denied directory, other
+  runs' directories under `runtime/`, a `.git` inside one of those included; new entries
+  other than `.git` at the data root's top level and in the directories above it), and
+  Claude's own unsandboxed process writes its temp files into the target. Code run later
+  from such a place runs as the user and could change the launcher. Untested: the live
+  path, how hard a swap is to time against a launched run (whose prompt arrives at once),
+  and links planted inside the directory. Excluding temp from the orchestrator's sandbox
+  (`sandbox_workspace_write.exclude_slash_tmp=true`, with `exclude_tmpdir_env_var=true`)
+  removes the planting step; it is not part of the start command because shell
+  here-documents and `mktemp` then fail (task 007, `codex sandbox`).
 - **What startup files load:** denying `~/.zshenv`, `~/.zprofile` and `~/.zlogin` doesn't
   protect what they source or run. If that lies where the user can write (`brew shellenv`
   under `/opt/homebrew`, `~/.cargo/env`, nvm), a CLI work run granted that directory, or a
@@ -1115,7 +1128,20 @@ writing the run's brief (§7.6, §8.2 step 1).
 - **Data root in a git work tree:** if the data root or a directory above it is a git work
   tree, both CLIs run the `/usr/bin/git` shim outside their sandbox at startup, which a
   planted `xcrun_db` entry redirects (task 004 security review). The user must not set up such
-  a layout; the launcher doesn't refuse it.
+  a layout; the launcher doesn't refuse an existing one. A Claude run can't create one on
+  the way to a later run's directory, even if its temp grant is redirected (the `.git`
+  entries of §9.2). Observed once per layout with a logging `git` first on `PATH` (Claude
+  Code 2.1.332, Codex CLI 0.171.0-alpha.13.2, review commands): both started `git` at
+  startup with a `.git` at the data root, and neither did with no repo or with a
+  bare-repo shape there (`HEAD`, `objects/`, `refs/`). The bare shape is not denied: a
+  redirected run could create it, and `git` itself, run from below by the user or another
+  program, would discover it (checked with `rev-parse`). A call by absolute path would not
+  have been seen.
+- **A run's own `work/`** is writable by the run and has no `.git` deny of the launcher's.
+  No later run starts at or below it. In the swap tests Claude Code refused a write to
+  `work/.git/config`, in the controls without the deny list too (its own protection). Other
+  ways of making a repository there, and whether a CLI runs `git` there outside its sandbox
+  later in the same run, are untested (Codex runs too).
 - **Claude residuals:** `/tmp/claude-<uid>` is writable by every Claude CLI run (it can't be
   closed without breaking the Bash tool); it also holds a Claude Code orchestrator's
   scratchpad and background-task files, so the orchestrator reads results only from the

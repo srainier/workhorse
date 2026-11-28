@@ -257,6 +257,9 @@ through the rule, kept other forms sandboxed, and prompted for another escalatio
 **Untested:** a session with a real model and your own Codex config, and a whole job
 orchestrated from Codex. Do the checks in step 4.
 
+Also check your [zsh startup files](#startup-files-of-a-codex-orchestrators-escalated-commands):
+what they load runs outside the sandbox with every `start` and `run`.
+
 ### 1. Remove other allow rules
 
 The orchestrator loads **every** rule under `~/.codex/rules/`. An `allow` rule runs its
@@ -312,6 +315,7 @@ each (an empty `mcp_servers={}` removes nothing). List the names, and check agai
 adding a server:
 
 ```bash
+CODEX=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
 sed -n 's/^\[mcp_servers\.\([^].]*\)\]$/\1/p' ~/.codex/config.toml
 $CODEX mcp list      # cross-check: sed misses quoted or inline definitions
 ```
@@ -539,14 +543,26 @@ Tested with Claude Code 2.1.332 and a scratch stand-in for that directory:
   (full list: `docs/spec.md` §9.2). In the swap test, writing, creating and renaming
   stand-ins for the harness, `config.md`, `~/.codex`, `~/.claude` and shell startup files
   were all refused.
+- **No new git work tree around runs:** every Claude CLI run is also denied `.git` in its
+  run directory, in `runtime/`, in the data root and every directory above it, and in your
+  home directory, plus `.git` and `.codex` in `projects/`. A run that could not be given
+  these denies is refused. The swap test showed a `.git` could not be made at the stand-in
+  locations. Without this, a winning swap could set up the
+  [git work tree](#1-choose-where-things-live) that lets code run outside every sandbox.
 - **Still open if a swap wins:** everything else you own, such as other repositories,
   `~/bin`, a user-writable `/opt/homebrew`, other hidden folders (`~/.cargo`, `~/.nvm`),
   files that links inside the denied folders point to, and other runs' files under
-  `runtime/`. Code you run from there later runs as you and could change the harness. This
-  includes what your zsh startup files load: see the next section.
-- **Not tested:** a swap of the real `/tmp/claude-<uid>`, how hard a swap is to time against
-  a run the launcher starts (its prompt arrives at once), and links planted inside the
-  directory.
+  `runtime/` (a `.git` inside another run's directory included). It can also add files at
+  the top of the data root and above, including the pieces of a bare git repository
+  (`HEAD`, `objects/`, `refs/`). Neither CLI started `git` for that shape in one test
+  each, but a `git` command run from below would find it. Code you run from there later
+  runs as you and could change the harness. This includes what your zsh startup files
+  load: see the next section.
+- **Not tested:** a swap of the real `/tmp/claude-<uid>`, how hard a swap is to time
+  against a run the launcher starts (its prompt arrives at once), and links planted inside
+  the directory. These denies don't cover a run's own `work/` directory. Claude Code
+  refused to write `work/.git/config` there on its own; other ways of making a repository
+  in it, and whether a CLI later runs `git` there outside its sandbox, are untested.
 - **To remove the route,** stop the Codex orchestrator writing temporary directories with
   the two `exclude_*` flags under "Temporary directories" above.
 
@@ -575,9 +591,13 @@ terminal:
 /usr/bin/python3 -I tests/real/confirm_commands.py --out ~/harness-real-check claude-review
 ```
 
-(`confirm_commands.py` describes its other scenarios.) Don't run `check-sandbox` outside
-`codex sandbox`: wherever it can write, it creates (and removes) probe files, also in
-`~/.codex` and the repo's git directory.
+`claude_review_sandbox.py` is the check of the sandbox itself. In `claude-review` the model
+may decline the test write; "the workspace write was attempted" and the output check can
+then report `FAIL`, which says nothing about the sandbox. `confirm_commands.py` describes
+its other scenarios.
+
+Don't run `check-sandbox` outside `codex sandbox`: wherever it can write, it creates (and
+removes) probe files, also in `~/.codex` and the repo's git directory.
 
 ## Versioning
 
