@@ -789,7 +789,8 @@ or contains home falls back to the program's directory (so `~/bin/claude` protec
 This covers wrapper scripts such as the Codex app's `bin/codex`, which runs
 `../CodexCLI.app/Contents/MacOS/codex`; a wrapper that runs something outside its install
 tree by other means is not followed, so `clis` should name the program itself or a wrapper
-kept beside it. Every root is also refused if it contains `config.md`, a link on the way to
+kept beside it. A link on the way to a CLI, or its interpreter, inside the data root or a
+temporary directory is refused. Every root is also refused if it contains `config.md`, a link on the way to
 it or its target (`config.md` may be a link into a dotfiles repo). A **workspace** is
 refused if it is or lies inside a directory named `.git` or one that looks like a git
 directory (`HEAD`, `objects/` and `refs/`: a bare repo); name the working tree as a kind

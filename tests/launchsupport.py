@@ -11,6 +11,7 @@ import os
 import pwd
 import shutil
 import subprocess
+import tempfile  # noqa: F401  (used by tests through this module)
 import unittest
 
 import support  # noqa: F401  (puts lib/ on sys.path)

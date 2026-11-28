@@ -100,6 +100,25 @@ class CliInstall(L.ScratchCase):
         self.add_workspace("realdir", real_dir, "folder")
         self.assertRefusedWith("CLI executable", self.work("realdir"))
 
+    def test_link_or_interpreter_in_temp_or_data_root(self):
+        temp = os.path.realpath(L.tempfile.mkdtemp())
+        self.addCleanup(L.shutil.rmtree, temp, True)
+        link = os.path.join(temp, "claude")
+        os.symlink(self.clis["claude"], link)
+        entry = os.path.join(self.base, "opt", "claude")
+        os.makedirs(os.path.dirname(entry))
+        os.symlink(link, entry)
+        self.config(clis={"claude": entry, "codex": self.clis["codex"]})
+        self.assertRefusedWith("depends on %s, inside the temporary directory" % link,
+                               self.brief("review", "claude"))
+        # The other provider's CLI counts too.
+        self.assertRefusedWith("depends on", self.brief("review", "codex"))
+        interpreter = executable(os.path.join(self.project_dir, "fakesh"))
+        executable(self.clis["claude"], "#!%s\n" % interpreter)
+        self.config()
+        self.assertRefusedWith("depends on %s, inside the data root" % interpreter,
+                               self.brief("review", "claude"))
+
     def test_link_chain(self):
         a = os.path.join(self.base, "a")
         b = os.path.join(self.base, "b")

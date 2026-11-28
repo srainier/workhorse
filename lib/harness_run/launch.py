@@ -35,6 +35,7 @@ def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
     # a link on the way to it or its interpreter, or overlap the install they live in.
     path_dirs = entries if not args.no_path_lookup else anchors.SYSTEM_PATH
     cli_paths, cli_trees = anchors.cli_trust(cli, home, path_dirs)
+    anchors.check_cli_files(cli.provider, cli_paths, data_root, temps)
     for provider in anchors.CLI_NAMES:
         if provider == brief.provider:
             continue
@@ -44,6 +45,7 @@ def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
         except HarnessError:
             continue
         files, trees = anchors.cli_trust(other, home, path_dirs)
+        anchors.check_cli_files(other.provider, files, data_root, temps)
         cli_paths += [f for f in files if f not in cli_paths]
         cli_trees += [t for t in trees if t not in cli_trees]
     protected = roots.system_protected(home, launcher, data_root, temps, cli_paths, path_dirs,

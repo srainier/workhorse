@@ -449,6 +449,23 @@ def cli_trust(cli, home, path_entries):
     return files, trees
 
 
+def check_cli_files(provider, files, data_root, temps):
+    """A link on the way to a CLI, or its interpreter, may not be in a place a run or a
+    sandboxed orchestrator can write: the data root or a temporary directory."""
+    for path in files:
+        if is_within(path, data_root):
+            raise LaunchRefusal(
+                "the %s CLI depends on %s, inside the data root, which runs and "
+                "orchestrators can write; install it elsewhere" % (provider, show_path(path))
+            )
+        for temp in temps:
+            if is_within(path, temp):
+                raise LaunchRefusal(
+                    "the %s CLI depends on %s, inside the temporary directory %s; install "
+                    "it elsewhere" % (provider, show_path(path), show_path(temp))
+                )
+
+
 def config_paths(data_root):
     """`config.md`, every link met resolving it, and its target: no root may contain any
     of them (spec section 9.6)."""
