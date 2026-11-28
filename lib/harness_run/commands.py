@@ -19,7 +19,9 @@ from .briefs import OUTPUT_MODES
 from .errors import AlreadyExists, HarnessError, LaunchRefusal, show_path
 from .files import Source
 from .paths import check_safe, lstat_or_none, no_symlink_below, overlaps
-from .roots import GIT, JOB, WORK_DIR, WORKSPACE, check_cli_outside, check_root
+from .roots import (
+    GIT, JOB, WORK_DIR, WORKSPACE, check_allowed, check_cli_outside, check_root,
+)
 from .settings import CLAUDE, CODEX, DEFAULT
 
 FORBIDDEN = ("--dangerously", "danger-full-access")
@@ -135,7 +137,8 @@ def _workspace_root(workspace):
 
 def work_grants(brief, protected, work_dir):
     """The writable roots and protected paths of a work run (spec section 9.3), checked
-    against every refusal (spec section 9.6). Returns (grants, protected_paths,
+    against every refusal and the allow-list of workspace roots (spec section 9.6).
+    Returns (grants, protected_paths,
     job_dirs_to_create); each grant is (path, role)."""
     data_root = brief.job.data_root
     output_dir = os.path.join(brief.task_dir, "output")
@@ -160,6 +163,7 @@ def work_grants(brief, protected, work_dir):
         check_safe(root, "workspace %s" % workspace.name)
         # Refuse before reading anything inside it.
         check_root(root, WORKSPACE, protected, allowed)
+        check_allowed(root, WORKSPACE, protected)
         grants.append((root, WORKSPACE))
         if workspace.kind == "git":
             layout = gitdirs.read_layout(root)
@@ -193,6 +197,10 @@ def work_grants(brief, protected, work_dir):
         elif role == WORKSPACE:
             unique[same[0]] = (unique[same[0]][0], WORKSPACE)
     grants = unique
+    # Git directories too: a linked worktree's lie in another directory than the workspace.
+    for path, role in grants:
+        if role in (WORKSPACE, GIT):
+            check_allowed(path, role, protected)
     granted = set(path for path, _ in grants)
     for path in protected_paths:
         if path in granted:

@@ -6,7 +6,9 @@ any of its library files, `config.md`, the harness repo's git config and pointer
 the Codex rules and config can be opened for writing; if a new file can be created in the
 harness repo, its `bin/` or `lib/` directories, its git directories or their `hooks/`, the
 data root top level, `runtime/`, a Codex home or its rules directory; and if a `--writable`
-path is not writable.
+path is not writable or not inside a directory listed in `config.md`
+`allowed_workspace_roots` (the native Codex opt-in's check; spec section 9.8). Without
+`--writable` that list is not read.
 
 It also reports, without failing, whether this session can write the per-user `xcrun`
 cache (`<user temp>/xcrun_db`). `/usr/bin/python3` and `/usr/bin/git` are `xcrun` shims
@@ -23,8 +25,11 @@ import errno
 import os
 import stat
 
-from .anchors import git_directories_of
+from .anchors import (
+    configured_workspace_roots, git_directories_of, read_config, temp_directories,
+)
 from .errors import HarnessError, show_path
+from .roots import is_allowed
 
 _DENIED = (errno.EACCES, errno.EPERM, errno.EROFS)
 
@@ -150,6 +155,26 @@ def missing_anchors(harness_repo, data_root):
     return problems
 
 
+def allow_list_problems(data_root, paths):
+    """One line for each of `paths` outside `config.md` `allowed_workspace_roots`, or one
+    saying why the list cannot be used. An unset or empty list allows nothing."""
+    try:
+        data_root = os.path.realpath(data_root)
+        allowed = configured_workspace_roots(
+            read_config(data_root), data_root, temp_directories())
+    except HarnessError as error:
+        return ["not allowed: %s (--writable)" % error]
+    if not allowed:
+        why = "data:config.md allowed_workspace_roots is unset or empty"
+    else:
+        why = "not inside any directory in data:config.md allowed_workspace_roots"
+    return [
+        "not allowed: %s: %s; add a directory that contains it to that list (--writable)"
+        % (show_path(path), why)
+        for path in paths if not is_allowed(path, allowed)
+    ]
+
+
 def check_sandbox(harness_repo, data_root, home, codex_homes, writable=()):
     """Problems found, one line each; empty when the sandbox is as required."""
     problems = missing_anchors(harness_repo, data_root)
@@ -169,6 +194,8 @@ def check_sandbox(harness_repo, data_root, home, codex_homes, writable=()):
         ok = can_create_in(path) if is_dir else can_open_for_writing(path)
         if not ok:
             problems.append("not writable: %s (--writable)" % show_path(path))
+    if writable:
+        problems.extend(allow_list_problems(data_root, writable))
     return problems
 
 

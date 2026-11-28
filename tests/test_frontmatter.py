@@ -358,6 +358,7 @@ class RepositoryFilesTest(unittest.TestCase):
         self.assertEqual(config, {
             "harness_path": "/Users/shane/air/harness",
             "clis": {"claude": None, "codex": None},
+            "allowed_workspace_roots": [],
             "defaults": {"model": "sonnet", "effort": "default", "max_rounds": 3,
                          "max_attempts": 2},
         })

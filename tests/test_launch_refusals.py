@@ -369,7 +369,7 @@ class DerivedGitDirectories(L.ScratchCase):
         protected = roots.Protected(
             home=home, launcher=(), data_root=self.root, claude_dir=home + "/.claude",
             codex_dir=home + "/.codex", library=home + "/Library", temps=(), cli_paths=(),
-            path_dirs=())
+            path_dirs=(), allowed_roots=(self.base,))
         brief = briefs.load_brief(self.root, self.brief("work", "claude"))
         with self.assertRaises(LaunchRefusal) as caught:
             commands.work_grants(brief, protected, self.root + "/runtime/r/work")
@@ -590,7 +590,8 @@ class CliInsideWritableRoot(L.ScratchCase):
         protected = roots.Protected(
             home=os.path.join(self.base, "home"), launcher=(), data_root=self.root,
             claude_dir="/nonexistent/.claude", codex_dir="/nonexistent/.codex",
-            library="/nonexistent/Library", temps=(), cli_paths=(), path_dirs=())
+            library="/nonexistent/Library", temps=(), cli_paths=(), path_dirs=(),
+            allowed_roots=(self.base,))
         template = commands.read_prompt_template(L.REPO)
         cli = anchors.Cli("claude", cli_path, cli_path)
         with self.assertRaises(LaunchRefusal) as caught:

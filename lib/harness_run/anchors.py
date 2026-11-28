@@ -251,6 +251,55 @@ def configured_clis(config):
     return found
 
 
+ALLOWED_ROOTS_FIELD = "allowed_workspace_roots"
+_ALLOWED_ROOTS = "data:config.md: " + ALLOWED_ROOTS_FIELD
+
+
+def configured_workspace_roots(config, data_root, temps):
+    """`allowed_workspace_roots` from config.md's top level (spec section 9.6): the
+    directories, realpath-ed, that a workspace must lie in. Unset, `null` and `[]` give
+    (), which allows nothing. Anything else that is not a list of usable absolute paths
+    refuses: a list is never partly applied, and never read as "no restriction".
+
+    An entry may not itself be a symlink, and no link met resolving it may lie where a run
+    or a sandboxed orchestrator can write (the data root, a temporary directory or a listed
+    root): whoever can repoint such a link would choose what is allowed."""
+    value = config.get(ALLOWED_ROOTS_FIELD)
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise LaunchRefusal(
+            "%s: must be a list of absolute directory paths, not %s"
+            % (_ALLOWED_ROOTS, show(value))
+        )
+    for entry in value:
+        if (not isinstance(entry, str) or "\0" in entry or not os.path.isabs(entry)
+                or any(part in (".", "..") for part in entry.split("/"))):
+            raise LaunchRefusal(
+                "%s: %s is not an absolute path without . or .. parts (~ and variables are "
+                "not expanded); correct the entry" % (_ALLOWED_ROOTS, show(entry))
+            )
+    entries = [os.path.normpath(entry) for entry in value]
+    found = tuple(os.path.realpath(entry) for entry in entries)
+    for entry in entries:
+        if os.path.islink(entry):
+            raise LaunchRefusal(
+                "%s: %s is a symlink; list the real directory it should allow"
+                % (_ALLOWED_ROOTS, show_path(entry))
+            )
+        for link in link_chain(entry):
+            # Whoever can write the directory holding a link can repoint it.
+            if any(is_within(os.path.dirname(link), place)
+                   for place in (data_root,) + tuple(temps) + found):
+                raise LaunchRefusal(
+                    "%s: %s goes through the symlink %s, which lies in the data root, a "
+                    "temporary directory or a listed root, where it could be repointed; "
+                    "list the real directory" % (_ALLOWED_ROOTS, show_path(entry),
+                                                 show_path(link))
+                )
+    return found
+
+
 def configured_harness_path(config):
     value = config.get("harness_path")
     if isinstance(value, str) and os.path.isabs(value) and "\0" not in value:

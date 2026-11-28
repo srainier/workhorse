@@ -56,8 +56,13 @@ def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
         cli_trees += [t for t in trees if t not in cli_trees]
     cli_paths += [f for f in python_files if f not in cli_paths]
     cli_trees += [t for t in python_trees if t not in cli_trees]
+    # Only a run that is given workspaces needs the allow-list (only work runs are).
+    allowed_roots = ()
+    if brief.workspaces:
+        allowed_roots = anchors.configured_workspace_roots(config, data_root, temps)
     protected = roots.system_protected(home, launcher, data_root, temps, cli_paths, path_dirs,
-                                       cli_trees, anchors.config_paths(data_root))
+                                       cli_trees, anchors.config_paths(data_root),
+                                       allowed_roots)
     env = anchors.cli_environment(anchors.cli_path_value(entries, args.no_path_lookup), environ)
     template = commands.read_prompt_template(harness_repo)
     return commands.build_plan(brief, cli, env, protected, harness_path, template, run_id)

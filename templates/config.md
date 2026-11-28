@@ -6,6 +6,11 @@ harness_path: /Users/shane/air/harness
 clis:
   claude: null
   codex: null         # e.g. /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
+# Directories that may hold workspaces of CLI work runs and of native Codex work runs set to
+# `launch: native`. A workspace, and each git directory it needs, must be inside one of them.
+# Unset or empty: every such run is refused. Absolute real paths (no ~). Read only from this
+# file (spec §9.6).
+allowed_workspace_roots: []    # e.g. ["/Users/you/src", "/Users/you/documents-workspace"]
 # Defaults for every run unless a project, type or task overrides them (spec §7).
 defaults:
   model: sonnet        # flat model: a Claude alias or a Codex name; only used for its provider

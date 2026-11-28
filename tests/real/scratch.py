@@ -59,7 +59,9 @@ class Layout:
         self.round = os.path.join(self.job, ROUND)
         clis = clis or {"claude": CLAUDE, "codex": CODEX}
         write(os.path.join(self.root, "config.md"),
-              front({"harness_path": REPO, "clis": clis, "defaults": {}}, "Config.\n"))
+              front({"harness_path": REPO, "clis": clis,
+                     "allowed_workspace_roots": [os.path.realpath(base)], "defaults": {}},
+                    "Config.\n"))
         write(os.path.join(self.root, "projects", "demo", "project.md"),
               front({"name": "demo", "workspaces": [
                   {"name": "ws", "path": self.ws, "kind": "git"}], "defaults": {}}, "P.\n"))

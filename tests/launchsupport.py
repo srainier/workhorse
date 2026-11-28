@@ -81,9 +81,12 @@ class ScratchCase(unittest.TestCase):
         return path
 
     def config(self, clis=None, **fields):
+        # The whole scratch tree is allowed unless a test says otherwise (DROP: unset).
         base = {"harness_path": REPO, "clis": self.clis if clis is None else clis,
+                "allowed_workspace_roots": [self.base],
                 "defaults": {"model": "sonnet", "effort": "default"}}
         base.update(fields)
+        base = {k: v for k, v in base.items() if v is not _DROP}
         return self.write(os.path.join(self.root, "config.md"), document(base))
 
     def project(self, workspaces=None):

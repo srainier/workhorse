@@ -115,7 +115,8 @@ def _add_check_sandbox(commands):
     )
     parser.add_argument(
         "--writable", action="append", metavar="PATH", default=None,
-        help="a path that must be writable (repeatable)",
+        help="a path that must be writable and inside config.md allowed_workspace_roots "
+             "(repeatable)",
     )
     parser.add_argument("--data-root", metavar="PATH")
     parser.set_defaults(handler=_cmd_check_sandbox)

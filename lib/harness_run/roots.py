@@ -1,4 +1,5 @@
-"""Refused writable roots (spec section 9.6, plan D6).
+"""Refused writable roots (spec section 9.6, plan D6), and the allow-list that
+workspaces and their git directories must also pass (`check_allowed`).
 
 `check_root` is a pure check: everything it protects comes in a `Protected`, so tests can
 pass made-up paths. `system_protected` builds the real one.
@@ -20,13 +21,13 @@ GIT = "git directory"
 Protected = namedtuple(
     "Protected",
     "home launcher data_root claude_dir codex_dir library temps cli_paths path_dirs "
-    "cli_trees config_paths",
-    defaults=((), ()),
+    "cli_trees config_paths allowed_roots",
+    defaults=((), (), ()),
 )
 
 
 def system_protected(home, launcher, data_root, temps, cli_paths, path_dirs, cli_trees=(),
-                     config_paths=()):
+                     config_paths=(), allowed_roots=()):
     return Protected(
         home=home,
         launcher=tuple(launcher),
@@ -39,6 +40,7 @@ def system_protected(home, launcher, data_root, temps, cli_paths, path_dirs, cli
         path_dirs=tuple(path_dirs),
         cli_trees=tuple(cli_trees),
         config_paths=tuple(config_paths),
+        allowed_roots=tuple(allowed_roots),
     )
 
 
@@ -159,6 +161,53 @@ def check_root(root, role, protected, allowed=()):
             raise _refuse(role, root,
                           "it contains the PATH directory %s" % show_path(path),
                           "remove that directory from PATH, or use another workspace")
+
+
+def is_allowed(path, allowed_roots):
+    """Whether `path`, after `realpath`, is or lies inside one of the `allowed_roots`
+    directories. Directories are matched by file identity only: unlike the refusals, which
+    may safely compare more widely (`paths`), an allow-list must not treat two names that
+    differ in case as one unless the file system does. A missing root, or one that is not a
+    directory, allows nothing."""
+    wanted = set()
+    for root in allowed_roots:
+        try:
+            st = os.stat(root)
+        except (OSError, ValueError):
+            continue
+        if stat.S_ISDIR(st.st_mode):
+            wanted.add((st.st_dev, st.st_ino))
+    current = os.path.realpath(path)
+    while True:
+        try:
+            st = os.stat(current)
+        except (OSError, ValueError):
+            pass
+        else:
+            if (st.st_dev, st.st_ino) in wanted:
+                return True
+        above = os.path.dirname(current)
+        if above == current:
+            return False
+        current = above
+
+
+def check_allowed(root, role, protected):
+    """Refuse a workspace or git directory outside `allowed_workspace_roots`. This comes
+    on top of `check_root`, never instead of it. No list allows nothing."""
+    if is_allowed(root, protected.allowed_roots):
+        return
+    if not protected.allowed_roots:
+        raise _refuse(
+            role, root,
+            "data:config.md allowed_workspace_roots is unset or empty, so no workspace is "
+            "allowed", "add a directory that contains it to that list",
+        )
+    raise _refuse(
+        role, root,
+        "it is not inside any directory listed in data:config.md allowed_workspace_roots",
+        "add a directory that contains it to that list, or move it",
+    )
 
 
 def check_cli_outside(cli_paths, roots):

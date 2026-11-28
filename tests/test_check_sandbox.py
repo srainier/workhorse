@@ -31,7 +31,19 @@ class PureCheck(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "runtime"))
         self.writable = os.path.join(self.tmp, "ws")
         os.makedirs(self.writable)
+        self.allow([self.writable])
         self.lock_down()
+
+    def allow(self, roots):
+        """Rewrite config.md with this `allowed_workspace_roots`; None leaves it out."""
+        path = os.path.join(self.root, "config.md")
+        fields = {} if roots is None else {"allowed_workspace_roots": roots}
+        fields["harness_path"] = self.repo
+        mode = os.stat(path).st_mode
+        os.chmod(path, 0o644)
+        with open(path, "w") as handle:
+            handle.write(support.document(fields))
+        os.chmod(path, stat.S_IMODE(mode))
 
     def lock_down(self):
         for top, dirs, files in os.walk(self.tmp, topdown=False):
@@ -197,6 +209,7 @@ class PureCheck(unittest.TestCase):
         self.assertIn(config, problems[0])
 
     def test_writable_paths_must_be_writable(self):
+        self.allow([self.tmp])
         problems = self.check([self.repo, os.path.join(self.tmp, "nope")])
         self.assertEqual(len(problems), 2, problems)
         self.assertIn("not writable: %s" % self.repo, problems[0])
@@ -205,6 +218,69 @@ class PureCheck(unittest.TestCase):
         with open(file_path, "w") as handle:
             handle.write("")
         self.assertEqual(self.check([file_path, self.writable]), [])
+
+    def refused_by_list(self, paths, needle):
+        problems = self.check(paths)
+        self.assertEqual(len(problems), len(paths), problems)
+        for path, problem in zip(paths, problems):
+            self.assertTrue(problem.startswith("not allowed: "), problem)
+            self.assertIn("allowed_workspace_roots", problem)
+            self.assertIn(needle, problem)
+            self.assertNotIn("\n", problem)
+
+    def test_writable_inside_a_listed_root(self):
+        below = os.path.join(self.writable, "below")
+        os.mkdir(below)
+        self.assertEqual(self.check([self.writable, below]), [])
+
+    def test_writable_outside_the_listed_roots(self):
+        sibling = self.writable + "-evil"
+        os.mkdir(sibling)
+        self.addCleanup(os.rmdir, sibling)
+        os.chmod(self.tmp, 0o755)
+        self.refused_by_list([sibling], "not inside any directory")
+
+    def test_unset_empty_and_null_list_allow_nothing(self):
+        for roots in (None, [], "null"):
+            with self.subTest(roots=roots):
+                self.allow(None if roots in (None, "null") else roots)
+                if roots == "null":
+                    path = os.path.join(self.root, "config.md")
+                    os.chmod(path, 0o644)
+                    with open(path, "w") as handle:
+                        handle.write(support.document({"allowed_workspace_roots": None}))
+                    os.chmod(path, 0o444)
+                self.refused_by_list([self.writable], "unset or empty")
+
+    def test_malformed_list_allows_nothing(self):
+        for roots in (self.writable, [self.writable, "relative"], ["~/src"], [1],
+                      [self.writable + "/../ws"]):
+            with self.subTest(roots=roots):
+                self.allow(roots)
+                self.refused_by_list([self.writable], "allowed_workspace_roots")
+
+    def test_symlinks_are_resolved_before_the_list(self):
+        outside = os.path.join(self.tmp, "outside")
+        inward = os.path.join(self.tmp, "inward")
+        os.chmod(self.tmp, 0o755)
+        os.mkdir(outside)
+        os.symlink(self.writable, inward)
+        outward = os.path.join(self.writable, "outward")
+        os.symlink(outside, outward)
+        self.refused_by_list([outward], "not inside any directory")
+        self.assertEqual(self.check([inward]), [])
+
+    def test_a_root_that_is_a_link_is_refused(self):
+        link = os.path.join(self.tmp, "rootlink")
+        os.symlink(self.writable, link)
+        self.allow([link])
+        self.refused_by_list([self.writable], "is a symlink")
+
+    def test_list_is_not_read_without_writable(self):
+        for roots in (None, [], "not a list"):
+            with self.subTest(roots=roots):
+                self.allow(roots)
+                self.assertEqual(self.check(), [])
 
     def test_fifo_does_not_hang(self):
         fifo = os.path.join(self.writable, "fifo")
@@ -267,6 +343,8 @@ class RealSubcommand(support.RootCase):
     def test_writable_option(self):
         work = os.path.join(self.tmp, "ws")
         os.makedirs(work)
+        self.write(os.path.join(self.root, "config.md"),
+                   support.document({"allowed_workspace_roots": [work]}))
         done = self.run_check(DENY_ALL, "--writable", work)
         self.assertEqual(done.returncode, 1)
         self.assertIn("not writable: %s" % work, done.stderr)
