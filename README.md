@@ -147,10 +147,13 @@ in types, tasks and reviewer entries. Details and precedence: `docs/spec.md` §7
   to the plan review too.
 - To choose for one job, say so when you start it, for example "plan with Codex" or "review
   the plan with the same provider".
-- **Only CLI runs are sandboxed per run.** A review is a CLI run when the work ran on the
-  orchestrator's provider. When the work ran on the other provider, the review (then on the
-  orchestrator's provider) is native and unenforced, and decide runs are native by default.
-  Set `launch: cli` to enforce it.
+- **Only CLI runs are sandboxed per run.** Under the default `review_provider: other`, a
+  review is a CLI run when the work ran on the orchestrator's provider. When the work ran on
+  the other provider, the review (then on the orchestrator's provider) is native and
+  unenforced. With `review_provider: same` (and `launch: auto`) it is the other way round:
+  the review of work done on the orchestrator's provider, which with one subscription is
+  every review, is native and unenforced. Decide runs are native by default. Set
+  `launch: cli` to enforce it.
 
 ## Orchestrating from Claude Code
 
@@ -241,8 +244,10 @@ Notes:
 
 A Codex orchestrator runs in Codex's `workspace-write` sandbox with `<data root>/projects`
 as its working directory, so it can write job files but not the launcher, its libraries or
-`config.md`. Only the launcher's `start` and `run` leave the sandbox, through a rule you
-install. **Don't start it anywhere else**, in particular not in this repository.
+`config.md` (for what the runs it starts can do, see
+[Security](#security-notes-and-limits)). Only the launcher's `start` and `run` leave the
+sandbox, through a rule you install. **Don't start it anywhere else**, in particular not in
+this repository.
 
 **Status** (Codex 0.171.0-alpha.13.2, no model calls): the writable paths and
 `check-sandbox` were tested with `codex sandbox` and the rule's matching with
@@ -399,6 +404,7 @@ rules for you here: `check-sandbox` catches access to the launcher, `config.md` 
 orchestrator also runs it before each such run, and halts if it fails):
 
 ```bash
+CODEX=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
 cd /Users/you/.harness/projects
 $CODEX sandbox -c 'sandbox_mode="workspace-write"' \
   -c 'sandbox_workspace_write.writable_roots=["/Users/you/documents-workspace"]' -- \
@@ -424,7 +430,9 @@ into a running CLI run.
 
 ## Halts and resuming
 
-A job that stops has `status: halted` in `job.md`, and the orchestrator tells you why.
+A job is the folder `<data root>/projects/<project>/jobs/<job-id>/`. One that stops has
+`status: halted` in its `job.md`, and the orchestrator tells you why. To resume, use the
+prompt for [Claude Code](#orchestrating-from-claude-code) or [Codex](#3-start).
 Nothing starts again until you ask it to resume (from either runtime; only one orchestrator
 session per job).
 
@@ -437,7 +445,7 @@ is retried, and the provider is never switched for you. Fix the cause, then ask 
 | `not-logged-in` | Log in to that CLI |
 | `usage-limit` | Wait, or change `provider` / `review_provider` |
 | `bad-request` | Correct the model or effort |
-| `refused` | Read the message (often a [workspace location](#workspaces-the-launcher-refuses)) |
+| `refused` | Read the message (often a [workspace location](#workspaces-the-launcher-refuses), or [Claude's temp directory](#claude-temp-directory)) |
 | `invalid-output`, `crash`, `launch-error` | Read `events.jsonl` and `stderr.log` in `<name>.cli.superseded-failed-<time>/`. "Stopped by signal" soon after the start means your runtime killed it: ask the orchestrator to use `run` |
 
 **A `needs-human` halt** means a run has a question. The orchestrator relays it. Write your
@@ -480,10 +488,12 @@ files and their task's workspaces, with network off. Neither is complete contain
 - **A sandboxed Codex orchestrator can write everything under `projects/`** (all jobs,
   `project.md`, task files, briefs) and temporary directories. So through the allowed `start`
   command it can point a CLI work run at **any workspace the refusals allow**, including one
-  holding files you later execute. It can't change the launcher, `config.md` or `~/.codex`,
-  as long as the harness rule is the only `allow` rule and you approve no other escalation.
-  Check `project.md` workspaces you didn't write. Further folder protections are not part of
-  this version.
+  holding files you later execute (for example `~/bin`, a user-writable `/opt/homebrew/bin`,
+  or a repository with its own `.envrc` or `.claude/settings.json`). Its own sandbox keeps it
+  from writing the launcher, `config.md` or `~/.codex`, as long as the harness rule is the
+  only `allow` rule and you approve no other escalation. Claude runs it starts need the
+  extra protection [below](#claude-temp-directory), which has a gap. Check `project.md`
+  workspaces you didn't write. Further folder protections are not part of this version.
 - **It can read your files** (the sandbox limits writing, not reading) and, through runs it
   starts, send what it puts in job files to a model provider.
 - **Git hooks and config.** A work run needs the git directory to commit. `hooks`, `config`
@@ -507,6 +517,35 @@ files and their task's workspaces, with network off. Neither is complete contain
   here-documents and `mktemp` fail, and sandboxed `git` and `python3` print warnings, so it
   isn't part of the standard command.
 - **Claude CLI runs** can write `/tmp/claude-<uid>`, and their shell reads `~/.zshrc`.
+
+### Claude temp directory
+
+A Codex orchestrator can write `/tmp`, so it could try to swap `/tmp/claude-<uid>` for a
+link, to make a Claude run it starts (it writes the brief) writable wherever the link points.
+Tested with Claude Code 2.1.332 and a scratch stand-in for that directory:
+
+- **Checks.** Claude itself refused to start on a link planted beforehand. The launcher also
+  refuses a Claude run if the path is a link, not a directory, not yours or not mode 0700,
+  and checks again just before starting Claude. If you see that refusal, close your Claude
+  sessions, find out what changed it, then remove it.
+- **The checks can be beaten.** A link swapped in after Claude had started, while it waited
+  for its prompt, **did** let the run write the link's target.
+- **Denied in every Claude CLI run, swap or not:** the harness repo and its git directory,
+  `config.md`, the data root's `context/`, `types/` and (except in work runs) `projects/`,
+  `~/.claude`, `~/.claude.json`, `~/.codex`, `~/Library`, `~/.config`, `~/.ssh`, `~/.local`,
+  `~/.gitconfig`, the zsh and bash startup files, and the CLI and Python installs
+  (full list: `docs/spec.md` §9.2). In the swap test, writing, creating and renaming
+  stand-ins for the harness, `config.md`, `~/.codex`, `~/.claude` and shell startup files
+  were all refused.
+- **Still open if a swap wins:** everything else you own, such as other repositories,
+  `~/bin`, a user-writable `/opt/homebrew`, other hidden folders (`~/.cargo`, `~/.nvm`),
+  files that links inside the denied folders point to, and other runs' files under
+  `runtime/`. Code you run from there later runs as you and could change the harness.
+- **Not tested:** a swap of the real `/tmp/claude-<uid>`, whether one can be timed against a
+  run the launcher starts (its prompt arrives at once), and links planted inside the
+  directory.
+- **To remove the route,** stop the Codex orchestrator writing temporary directories with
+  the two `exclude_*` flags under "Temporary directories" above.
 
 ## Tests
 

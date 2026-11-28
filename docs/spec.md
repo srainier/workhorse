@@ -745,7 +745,7 @@ Enforcement applies to **CLI runs**. Native runs are bound by instructions only 
 
 | Run | Can write | Cannot write |
 |---|---|---|
-| CLI review, decide (both providers) | nothing in workspaces or the data root (Claude: its `work/` and `/tmp/claude-<uid>`, §9.9) | workspaces, their git directories, the job directory, `private/`, the launcher, `config.md`, home, `~/.claude`, `~/.codex` |
+| CLI review, decide (both providers) | nothing in workspaces or the data root but its own `work/` (Claude only; also `/tmp/claude-<uid>`, §9.9) | workspaces, their git directories, the job directory, `private/`, the launcher, `config.md`, home, `~/.claude`, `~/.codex` |
 | CLI work, Claude | the named workspaces and their needed git directories (minus protected files), the task's `output/`, its own output file, its `work/`, `/tmp/claude-<uid>` | everything else, including the round directory, the brief, `.cli/`, reviews, other tasks, `job.md`, `private/`, temp |
 | CLI work, Codex | the same, without temp | the same, including temp |
 | Native (either) | whatever the orchestrator's session can write | per instructions only |
@@ -765,7 +765,19 @@ no network: the Claude review sandbox denies it (tested); Codex `read-only` is e
   --no-session-persistence --setting-sources "" --strict-mcp-config --permission-mode
   dontAsk --tools Read,Grep,Glob,Bash --allowedTools Read Grep Glob Bash --settings '<json>'
   [--model <m>] [--effort <e>]`, where the settings JSON is
-  `{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false}}`.
+  `{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"filesystem":{"denyWrite":[<denied paths>]}}}`.
+  - **Denied paths (every Claude run, work runs included).** A deny beats every grant
+    (tested), so these stay closed even if the run's temp grant is redirected (§9.9):
+    the launcher's repos and git directories (§9.6); `config.md`, the links on the way to
+    it and its target; `~/.claude`, `~/.codex`, `~/Library`; under home `.claude.json`,
+    `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout`, `.bash_profile`,
+    `.bash_login`, `.bashrc`, `.profile`, `.gitconfig`, `.config`, `.ssh`, `.local`; in the
+    data root `config.md`, `context/`, `types/`, `projects/`, `claude-orchestrator.json`;
+    the run's `private/`; and the files and install trees of the configured or found CLIs
+    and of the launcher's Python (§9.6). Each is listed as written and `realpath`-ed,
+    whether or not it exists. A path that is, contains or lies inside one of the run's own
+    writable roots is left out (so a work run, which writes job files, doesn't deny
+    `projects/`). A denied path containing `*`, `?`, `[`, `]`, `{` or `}` refuses the run.
   - **The Claude review sandbox (D-E).** Writes are blocked by the OS-level Bash sandbox,
     not by permission patterns (Bash rules are not a boundary: `git diff --output=` writes
     files). It fails closed (invalid settings or no sandbox: the CLI refuses to start), and a
@@ -803,7 +815,8 @@ workspace `WS` of kind `git`:
 Glob Bash "Edit(//<path>/**)"` for each writable job directory and workspace root and
 `"Edit(//<path>)"` for the output file, where `//<path>` is the absolute path written with
 a leading `//` (Claude reads a single leading `/` as relative to the settings file), and settings JSON with the same `sandbox` keys plus
-`"filesystem":{"allowWrite":[<writable roots>],"denyWrite":[<protected paths>]}`. Claude's
+`"filesystem":{"allowWrite":[<writable roots>],"denyWrite":[<protected paths>, <denied
+paths of §9.2>]}`. Claude's
 Write and Edit tools also refuse every path under `.git` as a sensitive file. The settings
 JSON is built by code and passed inline (malformed JSON is taken as a file path).
 
@@ -880,6 +893,15 @@ the sandboxed session can set may decide what they trust:
   CLI's: no root may contain the interpreter, and no workspace or git directory may overlap
   those trees. This keeps runs away from the unsandboxed interpreter; it cannot detect an
   `xcrun` shim that ran something else instead, which the escalation rule closes (§9.7).
+
+**Claude's temp directory.** Claude Code makes `/tmp/claude-<uid>` writable to its
+sandboxed shell, and a sandboxed Codex orchestrator can write `/tmp`. (The base is
+`CLAUDE_CODE_TMPDIR` if set, which the launcher never passes; a `clis` wrapper that sets it
+moves the directory past this check.) The launcher refuses a Claude run (`refused`) if that
+path exists and is a symlink, is not a directory, resolves elsewhere, is not owned by the
+user or has a mode other than 0700. A missing one it creates with mode 0700 along with the
+run directories, and it checks again right before starting the CLI, where a missing one is
+refused too. The check can be raced, so it does not replace the denied paths of §9.2.
 
 **Refused writable roots.** After `realpath`, every writable root (workspace, derived git
 directory and job path) is refused if it is or contains the home directory, or is, contains
@@ -1060,8 +1082,28 @@ writing the run's brief (§7.6, §8.2 step 1).
   can point a CLI work run at any directory the refused-roots rules allow, including one
   whose files the user later executes. It can make a Codex run fail by planting a link, but
   not redirect a write. It cannot reach the launcher, its libraries, `config.md` or
-  `~/.codex`, provided no other `allow` rule is installed and the user approves no other
-  escalation (§9.7). `projects/AGENTS.md` is instructions, not a boundary.
+  `~/.codex` from its own sandbox, provided no other `allow` rule is installed and the user
+  approves no other escalation (§9.7). Through a Claude CLI run, see the next item.
+  `projects/AGENTS.md` is instructions, not a boundary.
+- **Redirected Claude temp directory.** The orchestrator can write `/tmp`, so it could try
+  to replace `/tmp/claude-<uid>` with a link while it launches a Claude run, whose brief it
+  writes. Tested with Claude Code 2.1.332 on a stand-in base directory (task 007; the live
+  directory was never moved): Claude refused to start on a link planted beforehand, but a
+  link swapped in after startup, while Claude waited for its prompt, **did** give the
+  run's shell write access to the link's target. With the denied paths of §9.2, writes,
+  creations and renames (an ancestor included) of stand-ins for the launcher, `config.md`,
+  `context/`, `types/`, `~/.codex`, `~/.claude`, `~/.zshenv` and `~/.zprofile` were then
+  refused. What remains if a swap wins: the run can write anything else the user owns that
+  is not on the list (other repositories, `~/bin`, a user-writable `/opt/homebrew`, hidden
+  directories such as `~/.cargo`, targets of links *inside* a denied directory, other runs'
+  directories under `runtime/`, new entries at the data root's top level), and Claude's own
+  unsandboxed process writes its temp files into the target. Code run later from such a
+  place runs as the user and could change the launcher. Untested: the live path, timing a
+  swap against a launched run (whose prompt arrives at once), and links planted inside the
+  directory. Excluding temp from the orchestrator's sandbox
+  (`sandbox_workspace_write.exclude_slash_tmp=true`, with
+  `exclude_tmpdir_env_var=true`) removes the planting step; it is not part of the start
+  command because shell here-documents and `mktemp` then fail (task 007, `codex sandbox`).
 - **Data root in a git work tree:** if the data root or a directory above it is a git work
   tree, both CLIs run the `/usr/bin/git` shim outside their sandbox at startup, which a
   planted `xcrun_db` entry redirects (task 004 security review). The user must not set up such
@@ -1156,7 +1198,7 @@ reason `error` (§10.1). Categories:
 | `not-logged-in` | Authentication failed (Claude `authentication_failed`; Codex repeated 401 errors) |
 | `usage-limit` | Out of usage (Claude `rate_limit`, status 429, "You've hit your … limit"; Codex usage or rate limit messages, untested) |
 | `bad-request` | The model or effort was rejected (Claude `model_not_found`, `invalid_request`; Codex `turn.failed` with an invalid request or unsupported value) |
-| `refused` | The launcher refused the brief (validation, writable-root or CLI-location rules), with its message; recorded by `start` in `status.json` (§8.1) |
+| `refused` | The launcher refused the brief (validation, writable-root, CLI-location or Claude temp directory rules), with its message; recorded by `start` in `status.json` (§8.1) |
 | `invalid-output` | The process succeeded but the output is missing, not a regular file or not valid (§6.1) |
 | `launch-error` | The supervisor could not start the CLI |
 | `crash` | Anything else, including unknown errors |

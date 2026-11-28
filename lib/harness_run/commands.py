@@ -36,6 +36,17 @@ CLAUDE_SANDBOX = OrderedDict([
 CLAUDE_READ_TOOLS = ("Read", "Grep", "Glob", "Bash")
 CLAUDE_WORK_TOOLS = CLAUDE_READ_TOOLS + ("Edit", "Write")
 CLAUDE_ISOLATION = ("--setting-sources", "", "--strict-mcp-config")
+# Claude puts its temp directory, writable to its sandboxed shell, at <base>/claude-<uid>.
+# <base> is /tmp unless CLAUDE_CODE_TMPDIR is set, which the CLI's environment never carries.
+CLAUDE_TEMP_BASE = "/tmp"
+# Denied to every Claude run's shell (spec section 9.2). Under home: what a later
+# unsandboxed program reads or runs, beside ~/.claude, ~/.codex and ~/Library.
+HOME_DENIED = (
+    ".claude.json", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bash_profile",
+    ".bash_login", ".bashrc", ".profile", ".gitconfig", ".config", ".ssh", ".local",
+)
+DATA_ROOT_DENIED = ("config.md", "context", "types", "projects", "claude-orchestrator.json")
+GLOB_CHARACTERS = "*?[]{}"
 CODEX_ISOLATION = (
     "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check",
     "--json", "-c", "features.apps=false", "-c", "features.hooks=false",
@@ -45,7 +56,7 @@ RunPlan = namedtuple(
     "RunPlan",
     "provider kind cli argv cwd env stdin run_id data_root run_dir work_dir private_dir "
     "response_file dirs_to_create job_dirs_to_create output_path output_mode grants "
-    "protected effective_roots identities sandbox_args",
+    "protected effective_roots identities sandbox_args claude_temp uid",
 )
 
 
@@ -197,13 +208,40 @@ def _unique(paths):
 
 # -- the commands -------------------------------------------------------------------------
 
-def claude_settings(grants, protected_paths, work):
+def claude_deny_writes(protected, data_root, private_dir, writable):
+    """The paths denied to a Claude run's shell besides a work run's git protections (spec
+    section 9.2). A deny beats every grant, including the one Claude adds for its temp
+    directory should that be redirected, so these stay closed then. A path that is,
+    contains or lies inside one of the run's own `writable` roots is left out: denying it
+    would take away that grant."""
+    candidates = list(protected.launcher) + list(protected.config_paths)
+    candidates += [protected.claude_dir, protected.codex_dir, protected.library]
+    candidates += [os.path.join(protected.home, name) for name in HOME_DENIED]
+    candidates += [os.path.join(data_root, name) for name in DATA_ROOT_DENIED]
+    candidates.append(private_dir)
+    candidates += list(protected.cli_paths) + list(protected.cli_trees)
+    denied = []
+    for candidate in candidates:
+        for path in (candidate, os.path.realpath(candidate)):
+            if path in denied or any(overlaps(path, root) for root in writable):
+                continue
+            if any(char in path for char in GLOB_CHARACTERS):
+                raise LaunchRefusal(
+                    "%s has a character (one of %s) that Claude reads as a pattern, so it "
+                    "cannot be protected; rename or move it"
+                    % (show_path(path), GLOB_CHARACTERS)
+                )
+            denied.append(path)
+    return denied
+
+
+def claude_settings(grants, protected_paths, work, deny):
     sandbox = OrderedDict(CLAUDE_SANDBOX)
+    filesystem = OrderedDict()
     if work:
-        sandbox["filesystem"] = OrderedDict([
-            ("allowWrite", [path for path, _ in grants]),
-            ("denyWrite", list(protected_paths)),
-        ])
+        filesystem["allowWrite"] = [path for path, _ in grants]
+    filesystem["denyWrite"] = _unique(list(protected_paths) + list(deny))
+    sandbox["filesystem"] = filesystem
     return json.dumps({"sandbox": sandbox}, separators=(",", ":"))
 
 
@@ -212,7 +250,7 @@ def _edit_rule(path, directory):
     return "Edit(%s/**)" % absolute if directory else "Edit(%s)" % absolute
 
 
-def claude_argv(cli, kind, model, effort, grants, protected_paths, output_file):
+def claude_argv(cli, kind, model, effort, grants, protected_paths, output_file, deny):
     work = kind == "work"
     argv = [cli, "-p", "--output-format", "stream-json", "--verbose",
             "--no-session-persistence"] + list(CLAUDE_ISOLATION)
@@ -227,7 +265,7 @@ def claude_argv(cli, kind, model, effort, grants, protected_paths, output_file):
             if role == GIT:
                 continue  # Claude's file tools refuse .git paths anyway; Bash has the sandbox
             argv.append(_edit_rule(path, path != output_file))
-    argv += ["--settings", claude_settings(grants, protected_paths, work)]
+    argv += ["--settings", claude_settings(grants, protected_paths, work, deny)]
     if model != DEFAULT:
         argv += ["--model", model]
     if effort != DEFAULT:
@@ -283,9 +321,39 @@ def forbidden_in(argv):
     return [a for a in argv if any(word in a for word in FORBIDDEN)]
 
 
-def claude_temp_directory(uid=None):
+def claude_temp_directory(uid=None, base=None):
+    """<base>/claude-<uid> with only the base resolved: the last part must not be a link
+    (`check_claude_temp`)."""
     uid = os.getuid() if uid is None else uid
-    return os.path.realpath("/tmp/claude-%d" % uid)
+    base = CLAUDE_TEMP_BASE if base is None else base
+    return os.path.join(os.path.realpath(base), "claude-%d" % uid)
+
+
+def check_claude_temp(path, uid, missing_ok=True):
+    """Refuse a Claude temp directory that is not a real directory of this user with mode
+    0700: a session that can write /tmp could put a link there to widen the run's grant.
+    The check can be raced; `claude_deny_writes` is what still holds then."""
+    st = lstat_or_none(path)
+    if st is None:
+        if missing_ok:
+            return
+        problem = "does not exist"
+    elif stat.S_ISLNK(st.st_mode):
+        problem = "is a symlink"
+    elif not stat.S_ISDIR(st.st_mode):
+        problem = "is not a directory"
+    elif os.path.realpath(path) != path:
+        problem = "resolves to another path"
+    elif st.st_uid != uid:
+        problem = "is owned by another user (uid %d)" % st.st_uid
+    elif stat.S_IMODE(st.st_mode) != 0o700:
+        problem = "has mode %04o, not 0700" % stat.S_IMODE(st.st_mode)
+    else:
+        return
+    raise LaunchRefusal(
+        "Claude's temporary directory %s %s; with no Claude session running, check what "
+        "made it so, then remove it (Claude recreates it)" % (show_path(path), problem)
+    )
 
 
 # -- the plan -----------------------------------------------------------------------------
@@ -322,8 +390,12 @@ def build_plan(brief, cli, env, protected, harness_path, prompt_template, run_id
     check_root(work_dir, WORK_DIR, protected, (work_dir,))
 
     effective = [path for path, _ in grants] + [work_dir]
+    claude_temp = None
+    uid = os.getuid() if uid is None else uid
     if brief.provider == CLAUDE:
-        effective.append(claude_temp_directory(uid))
+        claude_temp = claude_temp_directory(uid)
+        check_claude_temp(claude_temp, uid)
+        effective.append(claude_temp)
     check_cli_outside((cli.given, cli.real), effective)
     for path in effective:
         if overlaps(path, private_dir):
@@ -332,8 +404,10 @@ def build_plan(brief, cli, env, protected, harness_path, prompt_template, run_id
     response_file = None
     sandbox_args = []
     if brief.provider == CLAUDE:
+        deny = claude_deny_writes(protected, data_root, private_dir,
+                                  [path for path, _ in grants] + [work_dir])
         argv = claude_argv(cli.real, brief.kind, brief.model, brief.effort, grants,
-                           protected_paths, brief.output_path)
+                           protected_paths, brief.output_path, deny)
     else:
         response_file = os.path.join(private_dir, RESPONSE_FILE)
         if brief.kind == "work":
@@ -358,7 +432,7 @@ def build_plan(brief, cli, env, protected, harness_path, prompt_template, run_id
         output_mode=brief.output_mode, grants=grants, protected=protected_paths,
         effective_roots=effective,
         identities=OrderedDict((path, _identity(path)) for path in watched),
-        sandbox_args=sandbox_args,
+        sandbox_args=sandbox_args, claude_temp=claude_temp, uid=uid,
     )
 
 
@@ -403,7 +477,16 @@ def _relative(base, path):
 def create_run_directories(plan):
     """Create `runtime/` (if missing), then `runtime/<run-id>/` with `work/` and
     `private/` fresh, and any missing job directory (the task's `output/`), through held
-    directory descriptors without following links. A run directory that exists is an error."""
+    directory descriptors without following links. A run directory that exists is an error.
+    For a Claude run, also create its temp directory (mode 0700) if it is missing."""
+    if plan.claude_temp is not None:
+        try:
+            os.mkdir(plan.claude_temp, 0o700)
+        except FileExistsError:
+            pass  # final_check says whether what is there may be used
+        except OSError as error:
+            raise HarnessError("cannot create Claude's temporary directory %s: %s"
+                               % (show_path(plan.claude_temp), error.strerror or error))
     root_fd = os.open(plan.data_root, os.O_RDONLY | os.O_DIRECTORY)
     try:
         runtime_fd = _open_parts(root_fd, ["runtime"], create_last=True)
@@ -427,8 +510,11 @@ def create_run_directories(plan):
 
 def final_check(plan):
     """Right before the CLI starts: nothing granted or protected was swapped since the
-    plan was made, and the output file is still absent. The CLIs refuse symlinked roots
-    themselves (spec section 9.5); this catches swaps the launcher can see."""
+    plan was made, a Claude run's temp directory is still acceptable, and the output file
+    is still absent. The CLIs refuse symlinked roots themselves (spec section 9.5); this
+    catches swaps the launcher can see."""
+    if plan.claude_temp is not None:
+        check_claude_temp(plan.claude_temp, plan.uid, missing_ok=False)
     for path, identity in plan.identities.items():
         if identity is None:
             st = lstat_or_none(path)

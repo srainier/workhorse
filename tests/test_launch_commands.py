@@ -131,7 +131,8 @@ class EveryProviderAndKind(L.ScratchCase):
             self.assertEqual(after(claude.argv, "--permission-mode"), "dontAsk")
             self.assertEqual(after(claude.argv, "--tools"), "Read,Grep,Glob,Bash")
             self.assertFalse([a for a in claude.argv if a.startswith(("Edit", "Write"))])
-            self.assertNotIn("filesystem", json.loads(after(claude.argv, "--settings"))["sandbox"])
+            filesystem = json.loads(after(claude.argv, "--settings"))["sandbox"]["filesystem"]
+            self.assertEqual(list(filesystem), ["denyWrite"])  # nothing granted
             self.assertEqual(claude.grants, [])
             self.assertEqual(claude.output_mode, "return")
             codex = self.prepare(self.brief(kind, "codex"))
