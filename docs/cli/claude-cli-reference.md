@@ -66,8 +66,11 @@ event that has `"is_error": true` but **`"subtype": "success"`**, plus `terminal
 preceding `assistant` event carries an `error` category (`authentication_failed`,
 `model_not_found`; the binary also lists `rate_limit`, `overloaded`, `billing_error`,
 `invalid_request`, `server_error`, `max_output_tokens`, `unknown` and others, untested).
-Usage-limit text such as `You've hit your session limit` comes from the binary's strings
-(untested). An invalid `--effort` value is **ignored with a warning on stderr and the run
+A real usage-limit stop looked the same: exit 1, `is_error: true`, `subtype: "success"`,
+result text `You've hit your 5-hour limit · resets … · out of usage credits` **[tested,
+observed once]**; other forms such as `You've hit your session limit` come from the
+binary's strings (untested). Invalid sandbox settings instead end with a `result` of
+`subtype: "error_during_execution"` **[tested]**. An invalid `--effort` value is **ignored with a warning on stderr and the run
 succeeds (exit 0)** [tested], so validate efforts before calling.
 
 ### Stream events (`--output-format stream-json --verbose`) [tested]
@@ -103,7 +106,7 @@ One JSON object per line, written live as the run progresses:
 | `--setting-sources LIST` | Which of `user,project,local` settings to load (`""` for none) |
 | `--settings FILE_OR_JSON` | Extra settings for this run. Inline JSON works **[tested]**; text that isn't valid JSON is taken as a file path relative to the working directory |
 | `--strict-mcp-config` | Only MCP servers given with `--mcp-config` |
-| `--safe-mode` | Disable CLAUDE.md, skills, plugins, hooks, MCP and other customizations. Built-in plugins still load **[tested]** |
+| `--safe-mode` | Disable CLAUDE.md, skills, plugins, hooks, MCP and other customizations. Built-in plugins still load **[tested]**; no difference from `--setting-sources "" --strict-mcp-config` was shown |
 | `--debug-file PATH` | Write a debug log (settings, plugins, hooks, MCP, shell snapshot) |
 | `--bare` | Minimal mode. Needs `ANTHROPIC_API_KEY` or `apiKeyHelper`; a subscription login is not read |
 | `--restricted` | Remove code-running tools and ignore user/project/local settings |
@@ -190,12 +193,32 @@ the run continues.
 - A symlinked `allowWrite` root (or one with a symlinked parent) grants nothing, neither
   the link target nor the original; swapping a root for a symlink mid-run also grants
   nothing **[tested]**.
+- The same holds for a **single-file** `allowWrite` entry. Planted as a symlink before the
+  start (to an existing or a dangling target), or swapped in between two tool calls, the
+  Bash write fails with `operation not permitted`, and the Write tool refuses with
+  `Refusing to write …: it is a symbolic link` **[tested]**. Read follows the link.
+- The agent **can** leave a symlink at a granted single-file path (`ln -s` plus `mv` from
+  another writable directory, `rm` then `ln -s`, `ln -sf`) **[tested]**. Whoever reads that
+  file afterwards must check it with `lstat`, open it without following links, and treat
+  anything but a regular file as a failure.
 - `git commit` works in an added directory and, in a linked worktree, with
   `<common>/worktrees/<name>`, `<common>/objects`, `<common>/refs` and `<common>/logs`
   writable **[tested]**.
 - **`.git/hooks` and `.git/config` are protected only under the working directory.** In a
   repository granted through `allowWrite` they are writable unless you add them to
-  `denyWrite` **[tested]**. Under the working directory, `.claude/settings.json`,
+  `denyWrite` **[tested]**.
+- **Denying `hooks` and `config` is not enough** **[tested]**. With them in `denyWrite`,
+  renaming them, renaming a file onto them, `git config`, and renaming `.git` or the common
+  directory are all denied. But the agent can still create `<repo>/.git/commondir`, rewrite
+  `<common>/worktrees/<name>/commondir`, or rewrite a linked worktree's `<wt>/.git` file.
+  Each points git at a fake common directory with the agent's own `config` and hooks, and a
+  later unsandboxed `git commit` ran the planted hook. Also deny
+  `<repo>/.git/commondir`, `<common>/worktrees/<name>/commondir`,
+  `<common>/worktrees/<name>/gitdir` and `<wt>/.git`. With those denied, every route tried
+  was refused and commits still worked. The rest of `.git` stays writable (submodules,
+  `info/`, objects and refs were not probed), so treat git run later in such a repository,
+  outside a sandbox, as running code the agent may have planted.
+- Under the working directory, `.claude/settings.json`,
   `.claude/settings.local.json`, `.mcp.json`, `.git/hooks` and `.zshrc` are write-protected,
   but `CLAUDE.md` and new files in `.claude/` are writable **[tested]**.
 - `allowUnsandboxedCommands: false` stops the retry outside the sandbox. A Bash call with
@@ -212,6 +235,9 @@ the run continues.
   of one user to share a writable `/tmp/claude-<uid>`.
 - The Bash tool snapshots `~/.zshrc` into every session, sandboxed or not **[tested, debug
   log]**.
+- Unix-socket connects to a socket served by an unsandboxed process (under home or under
+  `/tmp`) are denied with `Operation not permitted` **[tested, read-only reviewer
+  command]**. A socket under the writable `/tmp/claude-<uid>` was not tried.
 
 Read-only reviewer with a sandboxed shell (Edit/Write absent, Bash confined by the OS)
 **[tested]**:
@@ -292,12 +318,28 @@ reference works unchanged.
 - `--add-dir` and the working directory are not read boundaries.
 - Without `--setting-sources`, `--strict-mcp-config` or `--safe-mode`, a headless run
   inherits your hooks, plugins and MCP servers.
-- With `--setting-sources "" --strict-mcp-config`, planted `CLAUDE.md`, `AGENTS.md`,
-  `.claude/settings.json` hooks and `.mcp.json` servers in the working directory, a job
-  directory or a repository read by path were not loaded and did not run **[tested]**.
-  Built-in plugins (`cc-plugin-agents-md`, `-telemetry`, `-privacy`,
-  `-plugin-authoring`, `-easel`) still load; `--safe-mode` drops only `easel`
-  **[tested]**. claude.ai connectors are fetched but not attached (`mcp_servers: []`).
+- With `--setting-sources "" --strict-mcp-config` **[tested, with a control run without
+  the flags]**:
+  - Working-directory `.claude/settings.json` hooks, `.mcp.json` servers (with
+    `enableAllProjectMcpServers`) and `CLAUDE.md` don't load. Without the flags, all three
+    loaded or ran.
+  - Account skills (`anthropic-skills:*`) and claude.ai connectors are not attached.
+    Without the flags they are.
+  - Settings files in a job directory or repository outside the working directory, and a
+    nested `CLAUDE.md` beside a file read by path, did not load **with or without** the
+    flags in `-p` mode. The flags are not what stops them.
+  - Hooks given in `--settings` and servers given with `--mcp-config` **still run** with
+    these flags. Pass neither if the run must be isolated.
+  - About 18 bundled skills (`code-review`, `simplify`, `loop`, `schedule`, `claude-api`,
+    `run`, …) remain. `~/.claude/skills` is still scanned; whether a user skill there
+    loads is untested (none existed). User-level hooks, plugins and MCP servers are
+    untested (the user config had none).
+  - `init` still reports `memory_paths.auto` (`~/.claude/projects/<cwd>/memory/`), and the
+    directory is created even with `--no-session-persistence`. The debug log says project
+    memory is off.
+  - Built-in plugins `cc-plugin-agents-md`, `-telemetry`, `-privacy` and
+    `-plugin-authoring` always load. `cc-plugin-easel` appeared in some runs and not
+    others with the same flags, so its absence is not evidence of what `--safe-mode` does.
 - macOS does not allow one Seatbelt sandbox inside another **[tested with
   `sandbox-exec`]**. A Claude run with its own sandbox inside a Codex sandbox starts, but
   its sandboxed Bash commands fail (exit 71) **[tested]**.

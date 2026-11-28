@@ -275,8 +275,9 @@ The examples in sections 1-6 use current published documentation and illustrativ
   **[tested]**
 - `-P NAME` with `-c 'permissions.NAME.filesystem={...}'` applies a permission profile.
   **[tested]**
-- A real `codex exec` session enforced exactly what `codex sandbox` showed for the same
-  settings. **[tested]**
+- Two real `codex exec` sessions under `-a never` (with and without the user config) gave
+  the same result as `codex sandbox` on every path both checked. **[tested]** Other
+  approval policies were not compared.
 
 ### Sandbox modes
 
@@ -300,11 +301,24 @@ The examples in sections 1-6 use current published documentation and illustrativ
   - A single file can be a writable root: direct writes and renames onto it work, its
     directory stays closed. **[tested]**
   - `-c 'sandbox_workspace_write.writable_roots=[]'` on the command line removes roots set
-    in the user config and in trusted project config. **[tested]**
+    in the user config and in trusted project config. Together with `-c
+    'sandbox_mode="workspace-write"'` it also overrides a permission profile selected by
+    `default_permissions` in the user config or a trusted project config. **[tested, `codex
+    sandbox`]**
 - **Symlinked writable roots** (the root, or any parent component) are refused at start:
   `failed to prepare Seatbelt sandbox: writable root ... contains symlink component ...;
   symlinked writable roots are not supported.` Swapping a root for a symlink mid-run grants
   nothing. **[tested]**
+  - This holds for a **single-file** root too, with an existing or a dangling target. In
+    `exec`, a link planted before the start stops the session (`thread/start failed …`,
+    exit 1, no events, empty `-o` file). A swap during the run makes every later shell call
+    and `apply_patch` fail. Those failures show on stderr only, and the turn still ended
+    `turn.completed` with exit 0. Check the output file, not only the exit code. **[tested]**
+  - The agent **can** leave a symlink at a granted single-file path (`ln -s` plus `mv`, or
+    `rm` then `ln -s`). Readers of that file must check it with `lstat` and open it
+    without following links. **[tested]**
+- **Unix sockets:** connecting to a socket served by an unsandboxed process (under home or
+  `/tmp`) is denied in `read-only` and under a permission profile. **[tested]**
 - **Hard links** to files outside the writable roots are refused. A symlink can be created
   in a writable root, but writing through it to a protected file is denied. **[tested]**
 
@@ -313,9 +327,20 @@ The examples in sections 1-6 use current published documentation and illustrativ
 ```bash
 codex -a never exec --ignore-user-config \
   -c 'default_permissions="work"' \
-  -c 'permissions.work.filesystem={":minimal"="read","/"="read","/abs/repo"="write","/abs/repo/.git"="write","/abs/repo/.git/hooks"="read","/abs/repo/.git/config"="read"}' \
+  -c 'permissions.work.filesystem={":minimal"="read","/"="read","/abs/repo"="write","/abs/repo/.git"="write","/abs/repo/.git/hooks"="read","/abs/repo/.git/config"="read","/abs/repo/.git/commondir"="read"}' \
   -C /abs/workdir -o /abs/out.md - < prompt.md
 ```
+
+- **`hooks` and `config` as `read` are not enough on their own.** Every rename route is
+  denied (renaming them or `.git`, renaming a file onto them, `git config`). But with only
+  those two entries the agent can create `<repo>/.git/commondir`, or rewrite
+  `<common>/worktrees/<name>/commondir` in a linked worktree. Either one points git at a
+  fake common directory with the agent's own config and hooks, and a later unsandboxed
+  `git commit` ran the planted hook. Also list `<repo>/.git/commondir`,
+  `<common>/worktrees/<name>/commondir`, `<common>/worktrees/<name>/gitdir` and
+  `<wt>/.git` as `read`. With those, every route tried was denied and commits still worked.
+  `<wt>/.git` is already protected as a `.git` name. The rest of `.git` stays writable.
+  **[tested]**
 
 - Access values are `read`, `write` and `deny`. `deny` also blocks **reads**, which breaks
   git when used on `.git/config`; use `read` to make a path read-only inside a write area.
@@ -331,10 +356,32 @@ codex -a never exec --ignore-user-config \
 - `<dir>/.codex/config.toml` loads only when the directory is trusted
   (`[projects."<dir>"] trust_level = "trusted"` in the user config). Untrusted runs print
   `warning: Untrusted project-local configuration is disabled`. **[tested]**
-- `AGENTS.md` in the working directory **is** read even with `--ignore-user-config`.
+- `AGENTS.md` in the working directory **is** read even with `--ignore-user-config`, and
+  even when the directory is untrusted. So are `.agents/skills/*/SKILL.md` there.
   `AGENTS.md` in other directories that are read by path is not. **[tested]**
-- In `workspace-write`, `.codex/` at the working directory can't be created, changed or
-  renamed. A nested `<cwd>/<sub>/.codex/` can. **[tested]**
+- In a **trusted** directory, `.codex/config.toml` and `.codex/rules/*.rules` (including
+  `allow` rules) load into the session. Trusting only a parent directory did not load a
+  child's `.codex/`. **[tested offline with `codex debug prompt-input`]** Whether
+  `--ignore-rules` stops trusted project rules is untested.
+- `-c 'projects."<dir>".trust_level="trusted"'` on the command line did not make `codex
+  sandbox` apply that directory's config. **[tested]**
+- In `workspace-write`, `.codex/`, `.git` and `.agents/` at the working directory can't be
+  created, and `.codex/` can't be changed or renamed. A nested `<cwd>/<sub>/.codex/`
+  (config and rules), `<sub>/.git/`, `<sub>/.agents/` and `AGENTS.md` files can. A session
+  can therefore prepare files that a later session started in a trusted `<sub>` would
+  load. **[tested]**
+
+### User configuration and isolation
+
+- `--ignore-user-config` drops the user's MCP servers and enabled plugins (and their
+  skills). A control run without the flag showed them. **[tested]**
+- It does **not** drop the account's ChatGPT app connectors (`mcp__codex_apps__*`: gmail,
+  google_calendar, sites, …), bundled skills (`imagegen`, `openai-docs`, `skill-creator`,
+  `skill-installer`) or bundled plugin skills. **[tested]** `-c features.apps=false`
+  removes the connectors from the session. **[tested offline with `codex debug
+  prompt-input`; not tried in `exec`]**
+- `codex debug prompt-input [-c ...] PROMPT` renders the session context the model would
+  see, with no model call. It is useful for checking what loads.
 
 ### Events (`exec --json`) **[tested]**
 
@@ -349,9 +396,13 @@ codex -a never exec --ignore-user-config \
 
 - Events arrive live.
 - Commands run as `/bin/zsh -lc '<cmd>'` (a login shell).
-- **A command or patch refused by the sandbox or approval settings produces no item
-  event.** A rejected patch is logged on stderr only (`patch rejected: writing outside of
-  the project`).
+- **A shell command the sandbox denies still produces `command_execution` events**
+  (`item.started`, `item.completed`). The denial appears in `aggregated_output`
+  (`Operation not permitted`), and `exit_code` is the shell's, which is whatever the last
+  command in the line returned. **[tested]**
+- **A rejected `apply_patch`, or a tool call that can't start, produces no item event.**
+  It is logged on stderr only (`patch rejected: writing outside of the project`,
+  `apply_patch verification failed`, `exec_command failed`). **[tested]**
 - The final message is the last `agent_message`, and the `-o` file.
 
 ### Failures **[tested]**
@@ -391,9 +442,11 @@ prefix_rule(
   **[tested]**
 - Matching is exact token by token on the prefix. Extra arguments after the prefix still
   match, including a repeated `--flag other`. **[tested]**
-- These don't match: a relative or basename program (even with
-  `--resolve-host-executables` unless `host_executable()` is defined), `..` paths, a
-  trailing `/`, `VAR=x` or `env VAR=x` prefixes, `bash -lc` wrappers. **[tested]**
+- These don't match: a relative or basename program (also with
+  `--resolve-host-executables`), `..` paths, a trailing `/`, `VAR=x` or `env VAR=x`
+  prefixes, `bash -c`/`bash -lc`/`zsh -lc` wrappers. **[tested]** A misspelled token also
+  gives no match (control). **[tested]** Whether a `host_executable()` definition changes
+  the basename case is from the help text only (untested).
 - Live sessions (untested; from the CLI's own instructions):
   - a matching `allow` rule runs the command **outside** the sandbox;
   - compound commands are split at `|`, `&&`, `||`, `;`, `(...)` and `$(...)`, and each
