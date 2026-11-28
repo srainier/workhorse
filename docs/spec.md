@@ -924,11 +924,22 @@ clone, or native Claude work runs. Refusals name the root, the rule and what to 
 A sandboxed Codex orchestrator must not be able to edit the launcher, its libraries or
 `config.md`. Requirements:
 
-- **Start command**, run by the user from `<data root>/projects`: `codex -s workspace-write
-  -a on-request -c 'sandbox_workspace_write.writable_roots=[]' --disable plugins --disable
-  apps -c mcp_servers.<id>.enabled=false` (one `-c` for each `[mcp_servers.<id>]` in the
-  user's Codex config) `-C <data root>/projects`. The override removes extra writable roots
-  and beats a permission profile in the user config. (`-a on-request` itself is untested.)
+- **Start command**, run by the user from `<data root>/projects`: `codex --no-daemon -s
+  workspace-write -a on-request -c 'sandbox_workspace_write.writable_roots=[]' -c
+  'sandbox_workspace_write.network_access=false' -c 'approvals_reviewer="user"' -c
+  'web_search="disabled"' --disable plugins --disable apps --disable hooks -c
+  mcp_servers.<id>.enabled=false` (one `-c` for each `[mcp_servers.<id>]` in the user's Codex
+  config) `-c 'mcp_servers.codex_tui={command="/usr/bin/false",enabled=false}' -C
+  <data root>/projects`.
+  - The sandbox overrides remove extra writable roots and network access set in the user
+    config, and beat a permission profile there.
+  - `approvals_reviewer="user"` keeps a user setting from having escalations approved by an
+    automatic reviewer.
+  - The `codex_tui` entry removes the tools the interactive TUI otherwise adds
+    (`create_thread`, `send_message_to_thread`, `create_worktree` and others), which Codex
+    carries out outside the shell sandbox; the other MCP flags don't remove them.
+  - (Task 007 tested `-a on-request`, the rule and this command in live sessions driven by a
+    local stand-in model, never a real one.)
 - The working directory `<data root>/projects` contains neither the harness repo nor
   `config.md`. The harness repo, the data root and `~/.codex` must not be inside a temporary
   directory (writable to the session).
@@ -961,13 +972,18 @@ A sandboxed Codex orchestrator must not be able to edit the launcher, its librar
     and none of `/usr/bin/python3 …`, the bare `<harness>/bin/harness-run …`, `/usr/bin/env
     python3 …`, `python3 …`, the list without `-I` or without `--no-path-lookup` (task 004,
     `output/evidence/execpolicy/`).
+- **No other allow rule.** The session loads every rule under `~/.codex/rules/`, and a
+  matching `allow` rule runs outside the sandbox from any directory the session chooses. The
+  user removes all `allow` rules but the harness's (task 007 showed one for `git push` running
+  a planted hook unsandboxed) and never saves a new one from this session. Nothing in the
+  launcher checks this.
 - **At every session start** the Codex orchestrator confirms its working directory is
   `<data root>/projects` and runs `harness-run check-sandbox`; if either fails it changes
   nothing and tells the user how to restart.
 - Tested (CLI probe) under this setup: the working directory and the job directories are
   writable; the launcher repo and its `.git`, `config.md`, the data root top level,
-  `runtime/`, `~/.codex`, `<start dir>/.codex/` and home are not; temp is. **Untested:**
-  `~/.codex/rules/` itself, where the escalation rule lives; `check-sandbox` checks it.
+  `runtime/`, `~/.codex` (with `~/.codex/rules/`, where the escalation rule lives; task 007),
+  `<start dir>/.codex/` and home are not; temp is.
 
 ### 9.8 Native Codex work runs (opt-in)
 
@@ -1044,7 +1060,12 @@ writing the run's brief (§7.6, §8.2 step 1).
   can point a CLI work run at any directory the refused-roots rules allow, including one
   whose files the user later executes. It can make a Codex run fail by planting a link, but
   not redirect a write. It cannot reach the launcher, its libraries, `config.md` or
-  `~/.codex`. `projects/AGENTS.md` is instructions, not a boundary.
+  `~/.codex`, provided no other `allow` rule is installed and the user approves no other
+  escalation (§9.7). `projects/AGENTS.md` is instructions, not a boundary.
+- **Data root in a git work tree:** if the data root or a directory above it is a git work
+  tree, both CLIs run the `/usr/bin/git` shim outside their sandbox at startup, which a
+  planted `xcrun_db` entry redirects (task 004 security review). The user must not set up such
+  a layout; the launcher doesn't refuse it.
 - **Claude residuals:** `/tmp/claude-<uid>` is writable by every Claude CLI run (it can't be
   closed without breaking the Bash tool); it also holds a Claude Code orchestrator's
   scratchpad and background-task files, so the orchestrator reads results only from the

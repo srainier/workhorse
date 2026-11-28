@@ -244,18 +244,22 @@ as its working directory, so it can write job files but not the launcher, its li
 `config.md`. Only the launcher's `start` and `run` leave the sandbox, through a rule you
 install. **Don't start it anywhere else**, in particular not in this repository.
 
-**Status:** the sandbox's writable paths and `check-sandbox` were tested with
-`codex sandbox`, and the rule's matching with `codex execpolicy check` (no model calls).
-**That a live session honors the rule is untested**, and no job has yet been orchestrated
-from Codex with this setup. Do the checks in step 4.
+**Status** (Codex 0.171.0-alpha.13.2, no model calls): the writable paths and
+`check-sandbox` were tested with `codex sandbox` and the rule's matching with
+`codex execpolicy check`. Live `codex exec` and interactive sessions, driven by a local
+stand-in for the model with a scratch Codex home, ran `start` and `run` outside the sandbox
+through the rule, kept other forms sandboxed, and prompted for another escalation.
+**Untested:** a session with a real model and your own Codex config, and a whole job
+orchestrated from Codex. Do the checks in step 4.
 
 ### 1. Remove other allow rules
 
 The orchestrator loads **every** rule under `~/.codex/rules/`. An `allow` rule runs its
 command outside the sandbox without asking, in whatever directory the session chooses. A
 rule for `git push`, `make`, `npm`, `python3` and the like therefore lets the session run
-its own code outside the sandbox (for `git`, from a hook in a repository it creates under
-`projects/`). Look, and remove or move away **every `allow` rule except the harness's**.
+its own code outside the sandbox: in a test, an `allow` rule for one `git push` command ran
+a hook, unsandboxed, from a repository the session had made under `projects/`. Look, and
+remove or move away **every `allow` rule except the harness's**.
 Codex adds rules when you answer "Yes, and don't ask again", so look again before each
 orchestrator session if you also use Codex for other things.
 
@@ -308,7 +312,7 @@ $CODEX mcp list      # cross-check: sed misses quoted or inline definitions
 ```
 
 **Start command.** Replace the two `mcp_servers` lines with one for each of your names
-(remove them if you have none):
+(remove them if you have none). Keep the `codex_tui` line as it is:
 
 ```bash
 cd /Users/you/.harness/projects
@@ -322,6 +326,7 @@ cd /Users/you/.harness/projects
   --disable plugins --disable apps --disable hooks \
   -c mcp_servers.node_repl.enabled=false \
   -c mcp_servers.computer-use.enabled=false \
+  -c 'mcp_servers.codex_tui={command="/usr/bin/false",enabled=false}' \
   -C /Users/you/.harness/projects
 ```
 
@@ -330,7 +335,8 @@ cd /Users/you/.harness/projects
 | `-s workspace-write`, `-C .../projects` | Writes only in `projects/` and temporary directories |
 | `writable_roots=[]`, `network_access=false` | Override extra writable roots and network access from your config (and a permission profile there) |
 | `-a on-request`, `approvals_reviewer="user"` | Anything else outside the sandbox needs **your** approval, not an automatic reviewer's |
-| `--disable plugins`, `--disable apps`, `mcp_servers...` | No plugin, app or MCP tools |
+| `--disable plugins`, `--disable apps`, `mcp_servers.<your ids>` | No plugin, app or MCP tools |
+| `mcp_servers.codex_tui=...` | Removes the interactive session's built-in task and worktree tools (`create_thread`, `send_message_to_thread`, `create_worktree`, ...), which Codex itself carries out, outside the shell sandbox. The entry's command is never run |
 | `--disable hooks`, `web_search="disabled"` | The orchestrator needs neither |
 | `--no-daemon` | Don't use Codex's shared background server |
 
@@ -359,9 +365,12 @@ file, so it is safer to name the instructions yourself: start either message wit
   prompt carefully and decline anything that would run outside the sandbox or widen
   permissions. **Never choose "don't ask again"** or accept a suggested rule: it is saved
   for every later session.
-- **In your first session, check:** `/status` shows workspace-write and on-request; asked to
-  list its MCP tools, it has none; the first `start` runs without a prompt; and a request to
-  run `/usr/bin/id` outside the sandbox does prompt (decline it).
+- **In your first session, check:**
+  - `/status` shows `Permissions: Workspace (Ask approval)` and the `projects` directory;
+  - `/mcp` shows `codex_tui` disabled with 0 tools and no other server connected, and the
+    session, asked to list its tools, names none that starts with `mcp__`;
+  - the first `start` runs without a prompt;
+  - asked to run `/usr/bin/id` outside the sandbox, Codex prompts you (decline).
 - If `start` prompts or fails, or its runs show `interrupted` right away, the live behavior
   differs from what is described here. Don't approve a broader rule. Ask the orchestrator to
   use `run` (for killed background runs), or orchestrate from Claude Code.
@@ -471,7 +480,8 @@ files and their task's workspaces, with network off. Neither is complete contain
 - **A sandboxed Codex orchestrator can write everything under `projects/`** (all jobs,
   `project.md`, task files, briefs) and temporary directories. So through the allowed `start`
   command it can point a CLI work run at **any workspace the refusals allow**, including one
-  holding files you later execute. It can't change the launcher, `config.md` or `~/.codex`.
+  holding files you later execute. It can't change the launcher, `config.md` or `~/.codex`,
+  as long as the harness rule is the only `allow` rule and you approve no other escalation.
   Check `project.md` workspaces you didn't write. Further folder protections are not part of
   this version.
 - **It can read your files** (the sandbox limits writing, not reading) and, through runs it
