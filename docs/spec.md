@@ -654,8 +654,8 @@ no network: the Claude review sandbox denies it (tested); Codex `read-only` is e
 ### 9.2 Review and decide commands
 
 - **Codex:** `codex -a never exec -s read-only --ignore-user-config --ignore-rules
-  --ephemeral --skip-git-repo-check --json -c features.apps=false -C <run>/work -o
-  <run>/private/response.md [-m <model>] [-c 'model_reasoning_effort="<e>"'] -` (prompt on
+  --ephemeral --skip-git-repo-check --json -c features.apps=false -c features.hooks=false
+  -C <run>/work -o <run>/private/response.md [-m <model>] [-c 'model_reasoning_effort="<e>"'] -` (prompt on
   stdin; `-a` goes before `exec`). Enforced by Seatbelt.
 - **Claude:** from `<run>/work`: `claude -p --output-format stream-json --verbose
   --no-session-persistence --setting-sources "" --strict-mcp-config --permission-mode
@@ -704,7 +704,8 @@ Write and Edit tools also refuse every path under `.git` as a sensitive file. Th
 JSON is built by code and passed inline (malformed JSON is taken as a file path).
 
 **Codex:** `codex -a never exec --ignore-user-config --ignore-rules --ephemeral
---skip-git-repo-check --json -c features.apps=false -c 'default_permissions="harness"' -c
+--skip-git-repo-check --json -c features.apps=false -c features.hooks=false -c
+'default_permissions="harness"' -c
 'permissions.harness.filesystem={":minimal"="read","/"="read","<run>/work"="write",
 <each writable root>="write", <each protected path>="read"}' -C <run>/work -o
 <run>/private/response.md [-m …] [-c …] -`, paths escaped as TOML strings. Protected paths
@@ -723,8 +724,11 @@ servers:
 - Claude: `--setting-sources "" --strict-mcp-config`. The launcher never passes
   `--mcp-config` or a `hooks` key in `--settings` (both still run under these flags).
   Bundled skills and built-in plugins still load and can't be turned off.
-- Codex: `--ignore-user-config --ignore-rules` and `-c features.apps=false` (drops the
-  account's app connectors; tested offline only). `work/` is never trusted, so planted
+- Codex: `--ignore-user-config --ignore-rules`, `-c features.apps=false` (drops the
+  account's app connectors; offline check in the CLI probe, accepted without warning by
+  real `exec` runs in task 004) and `-c features.hooks=false` (Codex's `hooks` feature is
+  stable and on by default; this turns it off as well, so no hook file Codex might find
+  runs; added in task 004, not probed separately). `work/` is never trusted, so planted
   project config and rules don't load; Codex still loads `AGENTS.md` and `.agents/skills`
   from the working directory, which is why `work/` starts empty.
 
