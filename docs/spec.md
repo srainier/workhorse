@@ -96,6 +96,7 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
               task.md       the task definition
               output/       the task's deliverables (current attempt)
               record.md     final record (written when the task ends)
+              attempts.reset-<time>/, output.reset-<time>/, record.reset-<time>.md   (after a reset, §10.2)
               attempts/
                 01/
                   rounds/
@@ -124,7 +125,7 @@ created by the launcher, with two sibling directories, neither inside the other:
   **every** writable root of its run (working, staging and temp directories included), so
   the run cannot create, replace, rename or link anything in it.
 
-A third sibling name, `stage/`, is reserved for staged writes. Task 001 showed they are not
+A third sibling name, `stage/`, is reserved for staged writes. The CLI probe showed they are not
 needed on either CLI (§9.5), so the launcher never creates or grants `stage/`.
 
 `runtime/`, `runtime/<run-id>/` itself and every other run's directories are never granted
@@ -164,9 +165,13 @@ Native runs have no `.cli/` directory.
 - **Superseded names**: `<name>.brief.superseded-<cause>-<time>.md`,
   `<name>.cli.superseded-<cause>-<time>/` and `<name>.superseded-<cause>-<time>.md`, where
   `<cause>` is `interrupted`, `failed` or `halt` and `<time>` is `YYYYMMDD-HHMMSS` (§11.4).
-- **Incomplete names**: `<name>.incomplete-<YYYYMMDD-HHMM>.md`, used by the launcher for an
-  output file of a failed CLI run, and by earlier harness versions for partial output. Such
-  files keep their names; they are never results and never count toward any limit.
+- **Incomplete names**: `<name>.incomplete-<YYYYMMDD-HHMMSS>.md`, used by the launcher for an
+  output file of a failed CLI run; earlier harness versions used `<name>.incomplete-<YYYYMMDD-HHMM>.md`
+  for partial output. Such files keep their names; they are never results and never count
+  toward any limit.
+- **Reset names**: `attempts.reset-<time>/`, `output.reset-<time>/` and
+  `record.reset-<time>.md` in a task directory, `<time>` as above (§10.2). Nothing under
+  them is ever a result or counted.
 
 ## 5. Paths
 
@@ -195,7 +200,7 @@ files written before it stay valid (§7.9).
 | `config.md` | user (`harness-run init` creates it) | `harness_path`, `clis` (`claude`, `codex`: absolute path or `null`), `defaults`: `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`, `max_attempts` |
 | `project.md` | user / orchestrator at setup | `name`, `description`, `workspaces` (name, path, kind, notes), `defaults` (same keys as `config.md` `defaults`) |
 | type files | person | `name`, `description`, `provider`, `launch`, `model`, `effort`, `claude`, `codex` |
-| `job.md` | orchestrator only | `id`, `project`, `title`, `status`, `harness_version`, `created`, `updated`, `current_task`, `halt` (`reason`, `task`, `detail`, and for CLI failures `provider`, `category`, `log`), `tasks` |
+| `job.md` | orchestrator only | `id`, `project`, `title`, `status`, `harness_version`, `created`, `updated`, `current_task`, `halt` (`reason`, `task`, `detail`, `superseded`, and for failures `provider`, `category`, `log`), `tasks` |
 | `request.md` | orchestrator (verbatim from user) | `job`, `received` |
 | `plan.md` | planner run | `job`, `tasks` (the DAG: `id`, `title`, `type`, `depends_on`, `reviewers`, and optional `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`) |
 | `task.md` | planner run (orchestrator for `000-plan`) | `id`, `title`, `type`, `depends_on`, `inputs`, `outputs`, `workspaces`, `reviewers` (each: `name`, `type`, `focus`, optional `provider`, `launch`, `model`, `effort`, `claude`, `codex`), optional `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds` |
@@ -287,7 +292,8 @@ run only. Then:
   `reviews/` directory). That brief records what actually ran the work, so `other` stays
   correct when a work run is switched to the other provider. A work brief without a
   `provider` field (written before this change) means `claude`.
-- `other` or `same` reached for a work or decide run (from a type) is an error.
+- `other` or `same` **selected** for a work or decide run (from a type) is an error. In a
+  type they are valid (§7.2) and are not an error while a higher level supplies the value.
 
 The `000-plan` reviewer follows the same rules. Its `task.md` is written by the orchestrator
 with no provider fields, unless the user asks at job start for a planner or plan-review
@@ -319,8 +325,7 @@ block's provider, if a block is not a map, or if it has keys other than `model` 
 **`default`** means pass nothing:
 
 - For a CLI run, no `--model` / `-m` or effort flag: the CLI's own default, with user config
-  ignored (so not the model in the user's `~/.claude/settings.json` or `~/.codex/config.toml`;
-  on this machine Claude used `claude-sonnet-5-5` and Codex `gpt-6.2-sol`).
+  ignored (so not the model in the user's `~/.claude/settings.json` or `~/.codex/config.toml`).
 - For a native run, no model or effort parameter: whatever a subagent gets without one. For
   Codex that is the orchestrator's own model and effort, or the user's `[agents]` defaults
   in `config.toml`; so a native `default` and a CLI `default` can differ on Codex.
@@ -382,14 +387,16 @@ Then apply the first rule that matches. `launch_reason` records which one did:
 | 6 | Otherwise | `native` | `native` |
 
 So an explicit `launch: native` that the runtime can't honor still resolves to `cli` (rules
-4, 5), and a Codex work run with a workspace is native only by an explicit `launch: native`
-at some level: the user's opt-in, which needs the orchestrator's own sandbox widened
-(§9.8). Before such a launch a Codex orchestrator runs `harness-run check-sandbox
---writable <path>` for each named workspace and halts with `error` if one isn't writable.
+4, 5), and a Codex work run with a workspace is native only when the first `launch` value
+present in its order is `native` (a higher `auto` or `cli` wins over a lower `native`): the
+user's opt-in, which needs the orchestrator's own sandbox widened (§9.8). Before writing
+such a run's brief, a Codex orchestrator runs `harness-run check-sandbox --writable <path>`
+for each named workspace and, if one isn't writable, writes no brief and halts with `error`
+(§8.2).
 
-**No fallback applies.** Task 001 found a Codex CLI work command that passes every boundary
-test, so Codex CLI work runs with workspaces are supported; the plan's fallback (refusing
-them) is not in effect.
+**No fallback applies.** The CLI probe found a Codex CLI work command that passes every
+boundary test, so Codex CLI work runs with workspaces are supported; the plan's fallback
+(refusing them) is not in effect.
 
 ### 7.7 Native capability table
 
@@ -405,9 +412,11 @@ Sources, read 2026-11-27:
 
 - Claude Code, <https://code.claude.com/docs/en/sub-agents>: the Agent tool's per-invocation
   `model` parameter "takes a model alias, not a full model ID or `inherit`" (so full IDs and
-  suffixed forms such as `opus[1m]` resolve to `cli`); a per-invocation `effort` parameter
-  accepts `low`, `medium`, `high`, `xhigh`, `max` and "requires Claude Code v2.1.292 or
-  later". An orchestrator whose spawn tool has no effort parameter passes
+  suffixed forms such as `opus[1m]` resolve to `cli`). The page gives `low`, `medium`,
+  `high`, `xhigh`, `max` as the values of a subagent's frontmatter `effort` field and says a
+  per-invocation `effort` parameter "requires Claude Code v2.1.292 or later"; that the
+  per-invocation parameter takes the same values is assumed (**untested**; the part of the
+  page read does not list them). An orchestrator whose spawn tool has no effort parameter passes
   `--no-native-effort`. **Untested:** that a spawned subagent actually runs on the
   requested model and effort.
 - Codex, <https://learn.chatgpt.com/docs/agent-configuration/subagents>: model and effort
@@ -503,6 +512,23 @@ subscription would then halt on the first review with a CLI failure. To turn it 
 project), a task (one task, and so one job through its plan) or a reviewer's `provider`
 (one reviewer).
 
+Smaller differences for files that were valid but unusual, or for habits:
+
+- **Full model IDs and suffixed aliases** (`model: claude-opus-5-5`, `opus[1m]`), which the
+  old spec discouraged, now resolve to `cli` (`native-model`, §7.7): the run gets CLI
+  permissions (for a work run: network off, restricted writable roots, possibly a refusal).
+  To keep native launch, use a bare alias (`opus`).
+- **An effort on a runtime without a native effort parameter** (`--no-native-effort`) now
+  resolves to `cli` (`native-effort`). To keep native launch, remove the effort or set it to
+  `default`.
+- **Resuming.** A person used to set `status: running` in `job.md`; now they ask the
+  orchestrator to resume (§10.2). Setting it by hand still works and is treated as a resume
+  request (§11.2 step 3). A job halted by an earlier harness version left its halting output
+  in place; the resume supersedes it first.
+- **An invalid output** (§6.1), for example a review with `verdict: maybe`, halts the job
+  with `invalid-output` whether the run was native or CLI; it no longer goes to a decider.
+  Malformed but valid reviews still do (§14).
+
 ## 8. Launching runs
 
 ### 8.1 The launcher
@@ -513,7 +539,7 @@ modules in `lib/harness_run/`). Both orchestrators use it. Subcommands:
 | Subcommand | Purpose | Codex orchestrator |
 |---|---|---|
 | `resolve --job <dir> --task <id> --kind work\|review\|decide --orchestrator claude\|codex [--reviewer <name>] [--work-brief <path>] [--no-native-effort] [--data-root <path>]` | Prints `provider`, `model`, `effort`, `launch`, `launch_reason`, `type_file` as `key: value` lines; non-zero exit and one message naming file and field on error. Used for **every** run, native or CLI. Reads only. | in its sandbox |
-| `start --data-root <path> [--no-path-lookup] <brief>...` | Checks each brief, creates its `<name>.cli/`, detaches a supervisor and returns once it runs. Refuses a brief whose output or `<name>.cli/` already exists. Reports each brief separately. | outside, through the user's rule (§9.7) |
+| `start --data-root <path> [--no-path-lookup] <brief>...` | Checks each brief, creates its `<name>.cli/`, detaches a supervisor and returns once it runs. Reports each brief separately as `started`, `refused` or `exists` (below). | outside, through the user's rule (§9.7) |
 | `run --data-root <path> [--no-path-lookup] <brief>` | The same supervision in the foreground, for a runtime that kills detached processes. | outside, through the user's rule |
 | `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed or interrupted and none running; 2: any still running. Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
@@ -524,24 +550,57 @@ For `start` and `run`, `--data-root` must come right after the subcommand, exact
 second one in any form (`--data-root=…` included), abbreviations and unknown options are
 refused. `--no-path-lookup` disables finding a CLI on `PATH`, so only `clis` is used.
 
+Per brief, `start` (and `run`) has three outcomes:
+
+- `started`: `<name>.cli/` was created and the supervisor runs.
+- `exists`: the brief's output file or `<name>.cli/` already exists. `start` writes nothing
+  for that brief. This is not a failure of the run: someone already started or finished it.
+  The orchestrator classifies the brief again with `status` (§11.1) and never supersedes it
+  on this outcome alone.
+- `refused`: any other check failed (validation, `output_mode`, writable-root or CLI-location
+  rules, a missing or unusable CLI). `start` creates `<name>.cli/` with only `status.json`
+  (`state: failed`, `category: refused` or `missing-binary`, the message, `log: null`), so
+  the refusal is on disk and the brief is `failed`, never `not-started`. If even that can't
+  be written, `start` says so and the orchestrator records the message in `halt.detail`.
+
+The `.cli/` directory is the marker that a CLI run was attempted: a brief with `launch: cli`
+and no `.cli/` never ran.
+
 ### 8.2 Launching a run, step by step
 
-1. **Resolve** with `harness-run resolve` (`--work-brief` is the round's current
-   `work.brief.md`, for reviews). On error, halt with `error` and the message; never change
-   a provider or setting yourself.
-2. **Write the brief** from `templates/brief.md` with the resolved values, `output_mode`
-   (§8.3) and the run-specific notes, including the superseded-runs note (§11.5).
+Runs are launched in **groups**: the work run alone, all of a round's review runs together,
+or the decision alone.
+
+1. **Resolve** every run of the group with `harness-run resolve` (`--work-brief` is the
+   round's current `work.brief.md`, for reviews). For a native Codex work run with
+   workspaces, also run `check-sandbox --writable` for each workspace (§7.6). All of this
+   happens **before any brief of the group is written**. On any error, write no brief and
+   halt with `error` and the message (`halt.detail`); never change a provider or setting
+   yourself.
+2. **Write the briefs** from `templates/brief.md` with the resolved values, `output_mode`
+   (§8.3) and the run-specific notes, including the superseded-runs note (§11.5). Before
+   creating the task's first attempt directory, the task is already `running` in `job.md`
+   (§13).
 3. **Launch:**
    - **Native, Claude Code:** spawn a general-purpose subagent with the prompt (§8.4),
      passing `model` and `effort` only when they are not `default`.
    - **Native, Codex:** spawn a subagent with the prompt, requesting no model or effort.
-     For a work run with workspaces, run `check-sandbox --writable` first (§7.6).
    - **CLI:** `<harness_path>/bin/harness-run start --data-root <data root> [--no-path-lookup]
      <brief>...` with absolute paths and no wrapper, pipe, redirection or environment prefix;
      a Codex orchestrator always passes `--no-path-lookup` (its rule fixes it). Then repeat
      `wait` until no run is `running`, relaying progress (§12.3) after each call. If the
      runtime kills `start`'s detached processes, use `run` instead (one brief per call).
-4. **Check the result** on disk (§11).
+     A `refused` brief is a `failed` run (§8.1); an `exists` brief is classified again.
+4. **Check the results** on disk (§11.1) once **no run of the group is running**. The
+   orchestrator never halts while a run of the round is still running: it waits for the
+   others first (§10.1), whatever caused the halt.
+
+A brief that was written but whose run never started is handled from files: a CLI brief
+refused by `start` has a `.cli/` with `state: failed` and is superseded with cause `failed`,
+never `interrupted`. A CLI brief with no `.cli/` is `not-started` and is started. A native
+brief has no such marker: if the session dies between writing it and spawning the run, it
+reads as `interrupted` on resume and counts toward the one-rerun limit (§11.3). That is the
+one case where a run that never started counts as an interruption.
 
 ### 8.3 Output modes
 
@@ -578,8 +637,8 @@ Enforcement applies to **CLI runs**. Native runs are bound by instructions only 
 
 | Run | Can write | Cannot write |
 |---|---|---|
-| CLI review, decide (both providers) | nothing in workspaces or the data root (Claude: its `work/` and `/tmp/claude-501`, §9.9) | workspaces, their git directories, the job directory, `private/`, the launcher, `config.md`, home, `~/.claude`, `~/.codex` |
-| CLI work, Claude | the named workspaces and their needed git directories (minus protected files), the task's `output/`, its own output file, its `work/`, `/tmp/claude-501` | everything else, including the round directory, the brief, `.cli/`, reviews, other tasks, `job.md`, `private/`, temp |
+| CLI review, decide (both providers) | nothing in workspaces or the data root (Claude: its `work/` and `/tmp/claude-<uid>`, §9.9) | workspaces, their git directories, the job directory, `private/`, the launcher, `config.md`, home, `~/.claude`, `~/.codex` |
+| CLI work, Claude | the named workspaces and their needed git directories (minus protected files), the task's `output/`, its own output file, its `work/`, `/tmp/claude-<uid>` | everything else, including the round directory, the brief, `.cli/`, reviews, other tasks, `job.md`, `private/`, temp |
 | CLI work, Codex | the same, without temp | the same, including temp |
 | Native (either) | whatever the orchestrator's session can write | per instructions only |
 
@@ -603,7 +662,7 @@ no network: the Claude review sandbox denies it (tested); Codex `read-only` is e
     not by permission patterns (Bash rules are not a boundary: `git diff --output=` writes
     files). It fails closed (invalid settings or no sandbox: the CLI refuses to start), and a
     command cannot ask to run unsandboxed. There is no Edit or Write tool. A real-CLI test
-    (task 004, `tests/real/`) must show the sandbox itself blocks a workspace write that
+    (in the launcher's `tests/real/`) must show the sandbox itself blocks a workspace write that
     permissions allow, with a control.
   - A permission denial alone does not fail a run; denials are listed in the result.
 
@@ -628,7 +687,7 @@ workspace `WS` of kind `git`:
   links followed, before each run): `G/worktrees/<n>/commondir`, `gitdir` and
   `config.worktree`. For a linked worktree: `WS/.git`, `C/hooks`, `C/config`,
   `C/worktrees/<name>/commondir`, `gitdir` and `config.worktree`. Without these entries an
-  agent can redirect git to planted hooks and config (task 001).
+  agent can redirect git to planted hooks and config (tested in the CLI probe).
 - A kind `git` workspace without a valid `.git`, or whose link isn't mutual, is refused.
 
 **Claude:** from `<run>/work`, the review flags with `--permission-mode acceptEdits
@@ -668,7 +727,7 @@ servers:
 ### 9.5 Path swaps and the output file
 
 The orchestrator can rename directories under `projects/` while a CLI starts, and a run can
-replace its own output file with a link. Task 001 showed that neither CLI can be made to
+replace its own output file with a link. The CLI probe showed that neither CLI can be made to
 write through a symlinked or swapped writable root or output file (Claude refuses the write;
 Codex fails closed, sometimes still exiting 0). So no staging is used, and:
 
@@ -698,9 +757,8 @@ the sandboxed session can set may decide what they trust:
 - **Environment** for the CLI is built from an allow-list: `PATH` (filtered as above),
   `HOME` (from the password database), `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`,
   `TERM`, and `TMPDIR` set to the system's per-user temp directory (this exact list is
-  untested; tasks 004 and 008 may adjust it, e.g. add `SHELL`, without it counting as a
-  deviation, as long as no variable that selects configuration, credentials or a data root
-  is added). Nothing else is inherited, in particular not `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `HARNESS_HOME` or API
+  untested; the launcher may add a variable a CLI needs to run, such as `SHELL`, but never
+  one that selects configuration, credentials or a data root). Nothing else is inherited, in particular not `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `HARNESS_HOME` or API
   keys. A user who needs one configures a wrapper script in `clis`.
 - **Brief values** go into a command only after validation (provider, model, effort and
   paths); no brief text is ever an argument.
@@ -729,8 +787,7 @@ A sandboxed Codex orchestrator must not be able to edit the launcher, its librar
   -a on-request -c 'sandbox_workspace_write.writable_roots=[]' --disable plugins --disable
   apps -c mcp_servers.<id>.enabled=false` (one `-c` for each `[mcp_servers.<id>]` in the
   user's Codex config) `-C <data root>/projects`. The override removes extra writable roots
-  and beats a permission profile in the user config. (`-a on-request` itself is untested;
-  task 007 confirms it.)
+  and beats a permission profile in the user config. (`-a on-request` itself is untested.)
 - The working directory `<data root>/projects` contains neither the harness repo nor
   `config.md`. The harness repo, the data root and `~/.codex` must not be inside a temporary
   directory (writable to the session).
@@ -739,7 +796,7 @@ A sandboxed Codex orchestrator must not be able to edit the launcher, its librar
   they load only if that directory is trusted.
 - **Escalation:** only `start` and `run` run outside the sandbox (sandboxes don't nest and
   CLI runs need the network), through a user rules file under `~/.codex/rules/` that the user
-  installs (`templates/codex-harness.rules`, task 007): `prefix_rule`s allowing exactly
+  installs (`templates/codex-harness.rules`): `prefix_rule`s allowing exactly
   `<harness>/bin/harness-run start --data-root <data root> --no-path-lookup` and the same for
   `run`. No project-scoped rules. A Codex orchestrator therefore needs both `clis` entries in
   `config.md`. The rule also matches extra arguments after the prefix, so the launcher
@@ -747,9 +804,10 @@ A sandboxed Codex orchestrator must not be able to edit the launcher, its librar
 - **At every session start** the Codex orchestrator confirms its working directory is
   `<data root>/projects` and runs `harness-run check-sandbox`; if either fails it changes
   nothing and tells the user how to restart.
-- Tested (task 001) under this setup: the working directory and the job directories are
+- Tested (CLI probe) under this setup: the working directory and the job directories are
   writable; the launcher repo and its `.git`, `config.md`, the data root top level,
-  `runtime/`, `~/.codex`, `<start dir>/.codex/` and home are not; temp is.
+  `runtime/`, `~/.codex`, `<start dir>/.codex/` and home are not; temp is. **Untested:**
+  `~/.codex/rules/` itself, where the escalation rule lives; `check-sandbox` checks it.
 
 ### 9.8 Native Codex work runs (opt-in)
 
@@ -766,7 +824,23 @@ before launching (§7.6).
   sandboxes. A Claude Code native run has the orchestrator's permissions; a Codex native run
   inherits the orchestrator's sandbox, so it can write all of `projects/` (any job) and temp.
   Native review and decide runs write their own output file. Users who need enforcement set
-  `launch: cli`. With the default `review_provider: other`, every review is a CLI run.
+  `launch: cli`.
+- **Which runs are enforced by default.** A run is a CLI run, and so sandboxed, only when
+  §7.6 makes it one. Under the default `review_provider: other`, a review is a CLI run when
+  the work it reviews ran on the **orchestrator's** provider (then `other` differs from the
+  orchestrator, rule 1). When the work ran on the other provider, `other` is the
+  orchestrator's own provider and the review is **native and unenforced** unless something
+  forces `cli`: for example a Claude Code orchestrator with `defaults.provider: codex` (the
+  review is `claude / sonnet / native`), or a Codex orchestrator resuming a Claude job
+  (§7.8 example 3). Decide runs default to provider `orchestrator`, so they are native by
+  default too. Work runs are native on the orchestrator's provider unless rule 3 applies.
+  For enforcement in all of these cases, set `launch: cli` (for reviews, in `defaults`, the
+  reviewer type or the reviewer entry; for decide runs, in `defaults` or the `decider` type).
+- **Packed refs in linked worktrees.** A CLI work run in a linked worktree can't write
+  `<common>/packed-refs`, so git operations that rewrite it (deleting a packed ref, `git
+  pack-refs`, some fetches) are expected to fail (untested), and git may print a
+  `packed-refs.lock` error on a commit that still succeeds. Neither means the sandbox is
+  broken.
 - **Git hooks and config.** Work runs need write access to git directories to commit. The
   protected files (§9.3) close every redirect route tested, but the rest of `.git` stays
   writable (submodules' `.git/modules`, `info/`, objects, refs, worktrees the run adds
@@ -779,7 +853,7 @@ before launching (§7.6).
   whose files the user later executes. It can make a Codex run fail by planting a link, but
   not redirect a write. It cannot reach the launcher, its libraries, `config.md` or
   `~/.codex`. `projects/AGENTS.md` is instructions, not a boundary.
-- **Claude residuals:** `/tmp/claude-501` is writable by every Claude CLI run (it can't be
+- **Claude residuals:** `/tmp/claude-<uid>` is writable by every Claude CLI run (it can't be
   closed without breaking the Bash tool); it also holds a Claude Code orchestrator's
   scratchpad and background-task files, so the orchestrator reads results only from the
   data root. The Bash tool sources `~/.zshrc`. Built-in plugins and bundled skills load.
@@ -798,44 +872,70 @@ A job halts when:
 - a run (native or CLI, any kind) reports `status: halt` with a `halt_reason`, or a decision
   says `decision: halt`. Any run can do this. Halting is how a frozen plan gets changed: the
   job stops and a person decides;
-- a CLI run fails (§10.2), or `resolve` or the launcher refuses a run;
+- a run fails: a CLI failure (§10.2, including a launcher refusal), or an invalid output from
+  a native run (§11.1);
+- `resolve` or a pre-launch check fails (§8.2), before any brief of the group is written;
 - the one-rerun limit for interrupted runs is reached (§11.3);
 - the orchestrator hits a situation the rules and a decider can't resolve.
 
-The orchestrator first supersedes the run that causes the halt (§11.4), then records the
-reason in `job.md` and stops:
+**Halting runs.** The runs a halt supersedes are the round's current runs that are
+**halting**: a succeeded run whose output says `status: halt` or `decision: halt` (cause
+`halt`); a `failed` run (cause `failed`); an `interrupted` run that reaches the one-rerun
+limit (cause `interrupted`, §11.3). Nothing else is superseded by a halt: successful
+outputs and rejections stay in place, and an `interrupted` run below the limit is left as it
+is and rerun after the resume (§11.3).
+
+**Halt procedure.** In this order:
+
+1. **Wait** until no run of the round is `running` (§12.3). The orchestrator never halts
+   while a run of the round is still running, whatever caused the halt.
+2. **Classify** every current run of the round (§11.1) and collect the halting runs. Choose
+   one `<time>` (`YYYYMMDD-HHMMSS`) for the halt; each halting run's superseded names follow
+   from its brief path, its cause and that time (§11.4).
+3. **Write `job.md`**: `status: halted` and the `halt` fields below, including
+   `halt.superseded`, the list of every halting run's superseded brief path; and one log line.
+4. **Supersede** each halting run (§11.4): output, then `.cli/`, then brief.
+5. **Tell the user** the reason and `halt.detail`; for a failure, which provider failed, why
+   and where the log is, and that they can change the setting and resume; and the questions
+   of **every** `needs-human` run among the halting runs, each with its superseded output
+   path.
+
+`job.md` is written before the renames, so a session that dies part way leaves a halted job
+whose `halt.superseded` says exactly what is still to be renamed (§11.2 step 2). A halt with
+no halting run (a rejection, a `resolve` or pre-launch error, a rule the orchestrator can't
+apply) has an empty `halt.superseded`.
 
 | Field | Meaning |
 |---|---|
 | `halt.reason` | `blocked`, `attempts-exhausted`, `plan-flaw`, `needs-human` or `error` |
 | `halt.task` | the task |
-| `halt.detail` | a citation: the superseded output or `status.json` path, or the refusal message |
-| `halt.provider` | CLI failures only: the provider that failed |
-| `halt.category` | CLI failures only: the failure category (§10.2) |
-| `halt.log` | CLI failures only: the superseded `events.jsonl` path |
+| `halt.detail` | a citation: the selected run's superseded output path; for a CLI failure its superseded `status.json`; for a run with neither (an interrupted native run) its superseded brief; for a halt with no run, the message |
+| `halt.provider` | failures only (CLI, or a native invalid output): the selected run's provider |
+| `halt.category` | failures only: the failure category (§10.2); a native invalid output is `invalid-output` |
+| `halt.log` | CLI failures only: the superseded `events.jsonl` path; `null` for a refusal or a native run |
+| `halt.superseded` | the superseded brief paths of every halting run, in the order below; empty if none |
 
-A run's `halt_reason` becomes `halt.reason`. A refusal or `resolve` error has reason
-`error`; a launcher refusal is a failure with category `refused` and its message.
-
-**Several runs in one round.** When the round's reviews have all finished and more than one
-failed or halted, every one of them is superseded; `halt` is filled from the first in the
-task's reviewer order, and the others are named in the job log line. A failed run counts
-before a halting one (`error` wins). Reviews that succeeded are kept.
+**Which run fills `halt`.** Order the halting runs: failed runs first, then runs that
+reported a halt, then interrupted runs at the limit; within each, the work run, then reviews
+in the task's reviewer order, then the decision. `halt` is filled from the first; the others
+are listed in `halt.superseded` and named in the log line. A failed run's reason is `error`;
+a run's `halt_reason` (or a decision's `decision: halt` with its `halt_reason`) becomes
+`halt.reason`; an interrupted run at the limit, a `resolve` error, a pre-launch check and a
+rule the orchestrator can't apply have reason `error`.
 
 **Runs that need the user.** A run cannot ask questions while it runs, and nobody can type
 into a CLI run. A run that needs a person's answer writes (or returns) `status: halt`,
-`halt_reason: needs-human` and its questions in the body. The orchestrator supersedes it,
-halts and relays the questions with the superseded output's path. The person writes the
-answers into the task's `task.md` under `## Answers` (allowed while the job is halted) and
-asks the orchestrator to resume; the next brief for that step points to both (§11.5).
+`halt_reason: needs-human` and its questions in the body. It is a halting run, and the
+orchestrator relays its questions with the superseded output's path even when another run
+fills `halt`. The person writes the answers into the task's `task.md` under `## Answers`
+(allowed while the job is halted) and asks the orchestrator to resume; the next brief for
+that step points to both (§11.5).
 
 ### 10.2 CLI failures
 
 A CLI run fails when it doesn't succeed (§11.1). A failure is not retried and never
-switches provider: after all of the round's runs have finished, the orchestrator supersedes
-the failed run (cause `failed`) and halts with reason `error`, `halt.provider`,
-`halt.category`, `halt.log` and `halt.detail`, and tells the user which provider failed,
-why, where the log is, and that they can change the setting and resume. Categories:
+switches provider: the failed run is a halting run (cause `failed`) and the job halts with
+reason `error` (§10.1). Categories:
 
 | Category | Meaning |
 |---|---|
@@ -843,108 +943,168 @@ why, where the log is, and that they can change the setting and resume. Categori
 | `not-logged-in` | Authentication failed (Claude `authentication_failed`; Codex repeated 401 errors) |
 | `usage-limit` | Out of usage (Claude `rate_limit`, status 429, "You've hit your … limit"; Codex usage or rate limit messages, untested) |
 | `bad-request` | The model or effort was rejected (Claude `model_not_found`, `invalid_request`; Codex `turn.failed` with an invalid request or unsupported value) |
-| `refused` | The launcher refused the brief (validation, writable-root or CLI-location rules), with its message |
+| `refused` | The launcher refused the brief (validation, writable-root or CLI-location rules), with its message; recorded by `start` in `status.json` (§8.1) |
 | `invalid-output` | The process succeeded but the output is missing, not a regular file or not valid (§6.1) |
 | `launch-error` | The supervisor could not start the CLI |
 | `crash` | Anything else, including unknown errors |
 
 Claude failures are decided on `is_error` and the exit code, never `subtype`. On failure,
-the launcher renames any output file to `<name>.incomplete-<YYYYMMDD-HHMM>.md`, so it is
+the launcher renames any output file to `<name>.incomplete-<YYYYMMDD-HHMMSS>.md`, so it is
 never read as a result.
 
-**Resuming a halted job:** a person may edit `plan.md` and `task.md` files (keeping them in
-agreement), `project.md` and `config.md` settings, add or reset tasks, then ask the
-orchestrator to resume; it sets `status: running` and logs what changed. Completed tasks
-stay done unless the person resets them to `pending`. Because the halting run was
-superseded, the step has no current brief and is launched afresh with re-resolved settings.
+**Resuming a halted job.** While the job is halted, a person may edit `plan.md` and `task.md`
+files (keeping them in agreement), `project.md` and `config.md` settings, add tasks, or reset
+tasks, then ask the orchestrator to resume. The orchestrator then sets `status: running`,
+sets `halt: null` and logs the old halt and what changed (§11.2). Because the halting runs
+were superseded, their steps have no current brief and are launched afresh with re-resolved
+settings. A person who sets `status: running` by hand gets the same: the orchestrator treats
+a `running` job whose `halt` is not `null` as a resume.
+
+**Resetting a task.** To run a task again from the start (a `done` or `rejected` task, or one
+halted part way), the person sets its status in `job.md` to `pending`. The orchestrator
+never sets a task with files back to `pending` itself, and sets a task `running` before it
+creates the task's `attempts/` (§13), so **a task that is `pending` in `job.md` and has an
+`attempts/` directory is a reset**. At the next session start of a running job (§11.2
+step 4), before anything else runs, the orchestrator archives it with one `<time>`:
+`attempts/` → `attempts.reset-<time>/`, `output/` → `output.reset-<time>/` (if present),
+`record.md` → `record.reset-<time>.md` (if present), and logs it. The task then starts at
+attempt 1, round 1, as if new. Archived files are never results, never classified and never
+count toward any limit. `task.md` is not touched: `## Answers` survives a reset, and the
+person removes answers that no longer apply. Resetting does not undo workspace changes; the
+person does that, or lists them for the new attempt in `task.md`. Resetting a task does not
+reset the tasks that depend on it.
 
 ## 11. Starting, resuming and recovery
 
 The orchestrator always starts a session the same way, so starting fresh and resuming are
 the same thing, from either runtime. Everything is decided from files.
 
+**One orchestrator session per job.** Only one session may orchestrate a job at a time. A
+native run of a live session looks `interrupted` to a second session, which would rerun it
+beside the first. Before starting or resuming a job from another runtime or terminal, the
+person closes the session that ran it.
+
 ### 11.1 Run states
 
-A step's current run is in one of these states:
+A step's current run is in one of these states. Runs are classified only after unfinished
+supersedes are finished (§11.2 step 2), and only in the running task's current round (its
+latest attempt's latest round).
 
 | State | How it is known |
 |---|---|
-| `not-started` | The brief exists, with `launch: cli`, and there is no `<name>.cli/` |
+| `not-started` | The brief has `launch: cli`, and there is neither a `<name>.cli/` nor an output file |
 | `running` | CLI: `harness-run status` reports it (the supervisor holds `lock`) |
-| `succeeded` | CLI: `status` reports it: the process exited 0, the stream ended in the CLI's success result (Claude `result` with `is_error: false`; Codex `turn.completed`) and the output file is valid. Native: the output file is valid (§6.1) |
-| `failed` | CLI: `status` reports it, with a category (§10.2) |
-| `interrupted` | CLI: `<name>.cli/` exists but no process holds the lock and the run neither succeeded nor failed (including a `.cli/` with no `status.json`). Native (or a brief without `launch`, written before this change): the output file is missing, not a regular file, or has no `status` |
+| `succeeded` | CLI: `status` reports it: the process exited 0, the stream ended in the CLI's success result (Claude `result` with `is_error: false`; Codex `turn.completed`) and the output file is valid now. Native: the output file is valid (§6.1) |
+| `failed` | CLI: `status` reports it, with a category (§10.2), including a refusal by `start` (§8.1) and a `status.json` that says `succeeded` but whose output is no longer valid (`invalid-output`). Native: the output file is a regular file with a `status` but is otherwise invalid (§6.1) (`invalid-output`) |
+| `interrupted` | CLI: `<name>.cli/` exists but no process holds the lock and the run neither succeeded nor failed (including a `.cli/` with no `status.json`, and a valid output whose supervisor died before recording it). Native (or a brief without `launch`, written before this change): the output file is missing, not a regular file, or has no `status` |
 
 `status.json` (launcher only) holds at least `state` (`running`, `succeeded`, `failed`),
 `run_id`, `provider`, `started`, `finished`, `exit_code`, `category`, `message`,
-`activity` (`time`, `summary`) and `log`. `status` and `wait` combine it with the lock to
-report `interrupted`. A valid output with `status: halt` is a succeeded run; the
-orchestrator then halts on it.
+`activity` (`time`, `summary`) and `log`. `status` and `wait` combine it with the lock and
+the output file to report `interrupted` or `failed`. A valid output with `status: halt` or
+`decision: halt` is a succeeded run that is a halting run (§10.1).
 
-A native output with a `status` that is otherwise invalid (§6.1) is handled by kind: a
-review goes to the malformed-review decider case (§14); a work or decision output is
-superseded with cause `failed` and the job halts with `error`, `category: invalid-output`.
+Invalid output is handled the same way for every kind and launch method: a `failed` run with
+category `invalid-output`, superseded with cause `failed`, and the job halts with `error`.
+Only a valid but malformed review goes to a decider (§14).
+
+**Anomalies.** A CLI brief with an output file but no `<name>.cli/`, or an output file or
+`<name>.cli/` with no current brief and no unfinished supersede it belongs to (§11.4), is
+never a result: the orchestrator halts with `error` naming it and supersedes nothing. A
+person moves it aside and resumes.
 
 ### 11.2 Session start
 
-1. Read `config.md`, `project.md` and the job's `job.md`. A Codex orchestrator also checks
+1. **Read** `config.md`, `project.md` and the job's `job.md`. A Codex orchestrator also checks
    its working directory and runs `check-sandbox` (§9.7).
-2. If `job.md` says `halted` and the person asks to resume: supersede, with cause `halt`,
-   any current output still in place with `status: halt` or `decision: halt` (jobs halted by
-   earlier harness versions), and with cause `failed` any current `failed` CLI run; then set
-   `status: running`. Rejections (`verdict: reject`, `decision: reject`) are never
-   superseded (§11.4); a task rejected as `blocked` or `attempts-exhausted` stays rejected
-   unless the person resets it. If `job.md` says `running` but such a halting output or failed
-   CLI run is found, the session died before halting: once no run of the round is running,
-   supersede it and halt. (A person who sets `status: running` by hand instead of asking
-   gets this case.)
-3. For every current brief in the job, by state:
-   - `running`: wait for it (§12.3). Never start a second copy.
-   - `succeeded`: use it.
-   - `failed`: once no run of the round is running, supersede it and halt (§10.2).
-   - `interrupted`: apply §11.3.
-   - `not-started`: start it (no superseding).
-4. Make `job.md` match the files on disk (statuses, current task, attempt, round).
-5. Carry on with the loop.
+2. **Finish unfinished supersedes** (§11.4), whatever the job's status:
+   - for each path in `halt.superseded` that doesn't exist yet: rename what is still current
+     of that step (output, then `.cli/`, then brief) to the names that path implies;
+   - in the running task's current round, for each step with a superseded output or `.cli/`
+     named `…-<cause>-<time>` but no `<name>.brief.superseded-<cause>-<time>.md`: rename
+     what is still current of that step (`.cli/`, then brief) with the same `<cause>-<time>`.
+3. **Gate on the job's status:**
+   - `halted`, and the person did not ask to resume: report `halt` (and the questions of
+     every `needs-human` run in `halt.superseded`) and stop. Nothing is started.
+   - `halted` and the person asks to resume, or `running` with `halt` not `null` (set by
+     hand): first supersede, with cause `halt`, any current output in the halted task's
+     current round still in place with `status: halt` or `decision: halt`, and with cause
+     `failed` any current `failed` CLI run there (jobs halted by earlier harness versions,
+     which superseded nothing); then set `status: running`, set `halt: null` and log the
+     resume (§10.2). A task rejected as `blocked` or `attempts-exhausted` stays rejected
+     unless the person resets it.
+   - `done` or `abandoned`: report it and stop.
+4. **Archive resets** (§10.2) of every task that is `pending` with an `attempts/` directory.
+5. **Make `job.md` match the files** for the running task only: its current attempt and
+   round from the latest unarchived directories, and `done` if its `record.md` says so. This
+   never changes a `pending`, `done` or `rejected` task's status, so it never undoes a reset.
+   If no task is `running`, go to step 8.
+6. **Wait** until no run of the current round is `running` (§12.3). Never start a second
+   copy of a running run.
+7. **Classify** each current run of the current round (§11.1):
+   - If any is halting (a halt output, `failed`, or `interrupted` at the limit, §11.3), apply
+     the halt procedure (§10.1) and stop.
+   - Otherwise supersede each `interrupted` run with cause `interrupted` and write its new
+     brief (§11.3); `succeeded` runs are used.
+8. **Carry on with the loop**: start `not-started` briefs; launch (§8.2) each step of the
+   current round that is due and has no current brief (the rerun of a run superseded in
+   step 7, a step whose halting run was superseded before the resume, or the next step);
+   and apply §13–§14.
+
+A model orchestrator that started a session with a request other than resuming (for example
+"run job X") on a `halted` job takes the first branch of step 3.
 
 ### 11.3 Interrupted runs and the one-rerun limit
 
-An interrupted run is superseded with cause `interrupted` and its step is run once more with
-a new, re-resolved brief that lists it (§11.5). Only files named
-`<name>.brief.superseded-interrupted-*` in the step's directory count toward the limit;
-`failed` and `halt` supersessions and `.incomplete-` files never do. If such a file already
-exists when another interruption of the step is found, the run is superseded too and the job
-halts with `error`. After the person resumes, the step is launched once more; a further
-interruption halts again.
+An interrupted run below the limit is superseded with cause `interrupted` (not a halt; no
+`job.md` change) and its step is run once more with a new, re-resolved brief that lists it
+(§11.5). Only files named `<name>.brief.superseded-interrupted-*` in the step's directory
+count toward the limit; `failed` and `halt` supersessions, `.incomplete-` files and files
+under `*.reset-*` never do. If such a file already exists when another interruption of the
+step is found, that run is a halting run with cause `interrupted` and the job halts with
+`error` (§10.1). After the person resumes, the step is launched once more (its directory
+then holds two such files); a further interruption halts again.
+
+When a halt happens for another reason, an interrupted run of the same round below the limit
+is left as it is; after the resume, step 7 of §11.2 supersedes and reruns it (counting it).
 
 ### 11.4 Superseding
 
-To supersede a run is to rename its `<name>.brief.md`, its `<name>.cli/` (if any) and its
-output file (if any) to `<name>.brief.superseded-<cause>-<time>.md`,
-`<name>.cli.superseded-<cause>-<time>/` and `<name>.superseded-<cause>-<time>.md`, with one
-`<time>` (`YYYYMMDD-HHMMSS`) for all three. Nothing is deleted; `.incomplete-` files keep
-their names. Causes:
+To supersede a run is to rename its output file (if any), then its `<name>.cli/` (if any),
+then its `<name>.brief.md`, **in that order**, to `<name>.superseded-<cause>-<time>.md`,
+`<name>.cli.superseded-<cause>-<time>/` and `<name>.brief.superseded-<cause>-<time>.md`,
+with one `<cause>-<time>` (`YYYYMMDD-HHMMSS`) for all three. The renamed brief is the
+**commit marker**: a supersede is complete when it exists. A step with a superseded output
+or `.cli/` whose matching `<name>.brief.superseded-<cause>-<time>.md` does not exist has an
+unfinished supersede, which the next session finishes with the same `<cause>-<time>`
+(§11.2 step 2) before it classifies anything; older, complete supersedes beside a current
+brief are normal and are left alone. For a halt, `job.md` is written before any rename and
+names every target in `halt.superseded` (§10.1).
 
-- `interrupted`: the run was interrupted and is rerun (§11.3).
-- `failed`: a CLI run failed, or a native work or decision output was invalid.
-- `halt`: the job halts because the run, native or CLI, reported `status: halt`, or because
-  a decision says `decision: halt`.
+Nothing is deleted; `.incomplete-` files keep their names. Causes:
+
+- `interrupted`: the run was interrupted (§11.3).
+- `failed`: a CLI run failed (including a `start` refusal, so a CLI run that never started
+  is `failed`, never `interrupted`), or a native output was invalid.
+- `halt`: the run, native or CLI, reported `status: halt`, or a decision says
+  `decision: halt`.
 
 **Not superseded:** rejections. Reviews with `verdict: reject` and decisions with
 `decision: reject` stay in place as the round's record and follow the rejection rules
-(§14), as do successful reviews in a round where another review failed or halted.
+(§14), as do successful reviews in a round where another run halted.
 
-The orchestrator supersedes **before** it halts and cites the superseded path in `halt`. So
-on resume there is no old result to trip over: the step has no current brief and is launched
-afresh. A superseded file is never used as a result.
+Because the orchestrator supersedes every halting run as part of halting, on resume there is
+no old result to trip over: each such step has no current brief and is launched afresh. A
+superseded file is never used as a result.
 
 ### 11.5 Telling the next run
 
-Whenever the orchestrator writes a brief for a step that has superseded files, whatever the
-cause, the brief lists each superseded run: its brief path, its output path if any, the
-cause, and the reason: the `halt_reason` or `decision: halt` of the superseded output, or
-the `category` in the superseded `status.json`, where there is one. For `needs-human` it also
-points to the questions in the superseded output and to `## Answers` in the task's `task.md`.
+Whenever the orchestrator writes a brief for a step that has superseded files (outside
+`*.reset-*`), whatever the cause, the brief lists each superseded run: its brief path, its
+output path if any, the cause, and the reason: the `halt_reason` or `decision: halt` of the
+superseded output, or the `category` in the superseded `status.json`, where there is one
+(`invalid-output` for a native invalid output). For `needs-human` it also points to the
+questions in the superseded output and to `## Answers` in the task's `task.md`.
 
 A work run given such a list checks its workspaces and the task's `output/` for half-made
 changes from those runs, finishes or undoes them, records what it found, and includes every
@@ -959,9 +1119,10 @@ for rejected attempts (§14) is unchanged.
 - One job runs at a time.
 - One task runs at a time within a job.
 - Within a round, all review runs execute in parallel, native and CLI mixed: the
-  orchestrator starts every CLI reviewer (one `start` call may take several briefs), spawns
-  every native one, and waits for all of them before reading any. Everything else is
-  sequential.
+  orchestrator starts every CLI reviewer first (one `start` call may take several briefs),
+  then spawns every native one, and waits for all of them before reading any. Everything
+  else is sequential.
+- One orchestrator session per job (§11).
 - Only the orchestrator writes `job.md`, briefs and `record.md`, and renames files to
   supersede them. Only the launcher writes `<name>.cli/`, `runtime/` and captured output
   files. Runs write only their own output file, their task's `output/` and the workspaces
@@ -1003,8 +1164,16 @@ provider rules (§7.3). When it finishes, the orchestrator **publishes the plan*
 `tasks/<id>/task.md`. From then on the plan is frozen.
 
 The orchestrator then runs tasks one at a time in plan order. A task is runnable when it
-is `pending` and every task in its `depends_on` is `done`. When no task remains, the job
-is `done`.
+is `pending` and every task in its `depends_on` is `done`. The orchestrator sets a task
+`running` in `job.md` (with its attempt and round) **before** it creates anything under the
+task's `attempts/`, so a `pending` task with an `attempts/` directory is always a person's
+reset (§10.2).
+
+The job is `done` only when **every** task is `done`. If no task is runnable or running
+while some task is not `done` (a task is `rejected`, or a `pending` task depends on one that
+is not `done`), the orchestrator halts again with the rejected task's reason (`blocked` or
+`attempts-exhausted`, the rejecting review or decision in `halt.detail`), or with `error`
+naming the stuck tasks, and tells the person which task to reset or remove.
 
 ## 14. Task lifecycle
 
@@ -1054,6 +1223,11 @@ matches.
 If a review file is malformed (but valid, §6.1), or the rules don't clearly apply, start a
 decider run and follow its `decision`.
 
+After a resume, these rules are applied again to the round's current reviews, with the
+settings as they now are (a person may have changed `max_rounds`). A decision step whose
+halting decision was superseded is launched again only if the rules still call for a
+decider.
+
 **Carried-forward findings** are listed in the task's `record.md` as citations. They are
 for later tasks and people to pick up; nothing in the job acts on them automatically.
 
@@ -1096,9 +1270,12 @@ from superseded runs of the same step (§11.5).
   `status.json` of each CLI run.
 - **`record.md`** lists every run of the task under `runs`, superseded ones included, in
   the order they started: `brief` (path), `kind`, `reviewer` (review runs), `provider`,
-  `model`, `effort`, `launch`, `launch_reason`, and `result`: `succeeded`, or
-  `superseded-<cause>`. The orchestrator writes it from the briefs and file names, without
-  judgment.
+  `model`, `effort`, `launch`, `launch_reason`, and `result`: `succeeded`,
+  `superseded-<cause>`, or `incomplete` (a `<name>.brief.incomplete-*` brief left by an
+  earlier harness version). A field a brief lacks (briefs written before this change have no
+  `provider`, `launch` or `launch_reason`) is written `null`. Runs under `*.reset-*` are not
+  listed; the archived `record.reset-<time>.md` keeps them. The orchestrator writes it from
+  the briefs and file names, without judgment.
 
 ## 17. Context and learning
 

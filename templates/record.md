@@ -13,7 +13,8 @@ runs:                            # every run of the task, superseded ones includ
     effort: default
     launch: native
     launch_reason: native
-    result: succeeded            # succeeded | superseded-interrupted | superseded-failed | superseded-halt
+    result: succeeded            # succeeded | superseded-interrupted | superseded-failed | superseded-halt | incomplete (legacy .incomplete- brief)
+                                 # fields a legacy brief lacks are null; runs under *.reset-* are not listed
   - brief: tasks/001-example/attempts/01/rounds/01/reviews/review.brief.md
     kind: review
     reviewer: review

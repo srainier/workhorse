@@ -30,7 +30,8 @@ started: 2026-11-25T14:35
      - <brief path> (output <path or none>): <cause>, <halt_reason | decision: halt |
        failure category>
      Check the workspaces and the task's output/ for half-made changes from them, finish
-     or undo them, and include every surviving change in your workspace_changes.  (work runs)
+     or undo them, record what you found, and include every surviving change in your
+     workspace_changes. You may read a superseded work.md for its workspace_changes. (work runs)
      For needs-human: the questions are in <superseded output path>; the answers are under
      "## Answers" in tasks/001-example/task.md.
    - The question: <what to decide, and which situation>    (decide runs)

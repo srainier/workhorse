@@ -46,3 +46,4 @@ context can do it.
 
 (Only if a run halted with `needs-human`.) Written by a person while the job is halted: the
 superseded output that asked, then each answer. The next run of that step is pointed here.
+Answers survive a reset of the task (spec §10.2); remove those that no longer apply.
