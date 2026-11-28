@@ -69,8 +69,10 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
   (§9.6). It must not be inside a temporary directory or inside any directory named
   `projects`.
 - **Config**: `<data root>/config.md`. Its frontmatter records where the harness repo is,
-  where the CLIs are, and defaults (see `templates/config.md`). `harness_path` and `clis` are
-  read only from `config.md`, never from `project.md`, a type, a task or a brief.
+  where the CLIs are, which directories may hold workspaces (`allowed_workspace_roots`,
+  §9.6) and defaults (see `templates/config.md`). `harness_path`, `clis` and
+  `allowed_workspace_roots` are top-level keys, read only from `config.md`, never from
+  `project.md`, a type, a task or a brief.
 
 ```
 <data root>/
@@ -202,7 +204,7 @@ files written before it stay valid (§7.9).
 
 | File | Written by | Key frontmatter |
 |---|---|---|
-| `config.md` | user (`harness-run init` creates it) | `harness_path`, `clis` (`claude`, `codex`: absolute path or `null`), `defaults`: `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`, `max_attempts` |
+| `config.md` | user (`harness-run init` creates it) | `harness_path`, `clis` (`claude`, `codex`: absolute path or `null`), `allowed_workspace_roots` (list of absolute directory paths; unset or empty allows none, §9.6), `defaults`: `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`, `max_attempts` |
 | `project.md` | user / orchestrator at setup | `name`, `description`, `workspaces` (name, path, kind, notes), `defaults` (same keys as `config.md` `defaults`) |
 | type files | person | `name`, `description`, `provider`, `launch`, `model`, `effort`, `claude`, `codex` |
 | `job.md` | orchestrator only | `id`, `project`, `title`, `status`, `harness_version`, `created`, `updated`, `current_task`, `halt` (`reason`, `task`, `detail`, `superseded`, and for failures `provider`, `category`, `log`), `tasks` |
@@ -397,7 +399,8 @@ So an explicit `launch: native` that the runtime can't honor still resolves to `
 present in its order is `native` (a higher `auto` or `cli` wins over a lower `native`): the
 user's opt-in, which needs the orchestrator's own sandbox widened (§9.8). Before writing
 such a run's brief, a Codex orchestrator applies the checks of §9.8: no named workspace may
-be kind `git`, and each must pass `harness-run check-sandbox --writable`. Otherwise it
+be kind `git`, and each must pass `harness-run check-sandbox --writable` (writable, and
+inside `allowed_workspace_roots`). Otherwise it
 writes no brief and halts with `error` (§8.2). `resolve` doesn't make these checks.
 
 **No fallback applies.** The CLI probe found a Codex CLI work command that passes every
@@ -521,6 +524,11 @@ subscription would then halt on the first review with a CLI failure. To turn it 
 project), a task (one task, and so one job through its plan) or a reviewer's `provider`
 (one reviewer).
 
+**CLI work runs need `allowed_workspace_roots`.** A `config.md` without it stays valid, but
+every CLI work run with workspaces, and every native Codex opt-in check, is refused until the
+user lists the directories (§9.6). Runs without workspaces, review and decide runs, native
+Claude runs and `resolve` don't read it.
+
 Smaller differences for files that were valid but unusual, or for habits:
 
 - **Full model IDs and suffixed aliases** (`model: claude-opus-5-5`, `opus[1m]`), which the
@@ -556,7 +564,7 @@ interactive use. Subcommands:
 | `run --data-root <path> [--no-path-lookup] <brief>` | The same supervision in the foreground, for a runtime that kills detached processes. | outside, through the user's rule |
 | `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed, interrupted, not started or an anomaly, and none running; 2: any still running; 3: nothing reported (§8.5). Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
-| `check-sandbox [--data-root <path>] [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable. Changes no existing file; where it can create files (the failing case), it creates probe files and removes them at once. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
+| `check-sandbox [--data-root <path>] [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable or, after `realpath`, not inside a directory listed in `config.md` `allowed_workspace_roots` (§9.6; the list is read only when `--writable` is given). Changes no existing file; where it can create files (the failing case), it creates probe files and removes them at once. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
 | `init [--data-root <path>]` | Creates a data root (§3) including `config.md` and `projects/AGENTS.md`; never overwrites. | run by the user in an ordinary terminal |
 
 For `start` and `run`, `--data-root` must come right after the subcommand, exactly once; a
@@ -807,7 +815,8 @@ no network: both sandboxes deny it to shell commands (Claude: a real review run;
 Writable roots, after `realpath`: the run's job files (the task's `output/` directory and
 the run's output file, granted as a single file; never the round directory), each workspace
 the task names (path from `project.md`; for a file workspace such as sqlite, its parent
-directory) with the git directories below, and the run's `work/`.
+directory) with the git directories below, and the run's `work/`. Each workspace
+directory and git directory granted must also pass the allow-list of §9.6.
 
 **Git directories.** The launcher reads `.git` files, `gitdir` and `commondir` itself and
 runs no `git` or other program in a workspace (repo config can execute code). For a
@@ -968,6 +977,41 @@ checkout's hooks and config); developing the harness with the harness needs a se
 clone, or native Claude work runs. Refusals name the root, the rule and what to do; they are
 `refused` failures (§10.2).
 
+**Allowed workspace roots.** `config.md` may list, at its top level,
+`allowed_workspace_roots`: directories that may hold workspaces. It applies **on top of**
+the refusals above and relaxes none of them (listing home, `/` or the harness repo permits
+nothing they refuse).
+
+```yaml
+allowed_workspace_roots:
+  - /Users/you/src
+  - /Users/you/documents-workspace
+```
+
+- **What it covers:** every writable root a CLI work run gets for its workspaces: each
+  workspace directory (for a file workspace such as sqlite, the **parent directory** that is
+  granted) and each git directory granted with it. After `realpath`, each must be a listed
+  directory or lie inside one. So a linked worktree also needs its main repository's git
+  directories listed (list the main repository, or a directory containing both).
+  `check-sandbox --writable` applies the same test to each path it is given (§9.8).
+- **Unset, `null` or `[]` refuses:** no CLI work run may be given a workspace.
+- **What it doesn't cover:** the run's own job files and `work/`; a work run without
+  workspaces; review and decide runs, which get no write access to workspaces; native runs,
+  other than through the Codex opt-in check (§9.8). Native Claude work runs are not checked.
+- **Matching** is by directory identity after `realpath`, not by text: `/a/src-old` is not
+  inside `/a/src`, letter case counts as the file system counts it, a symlinked workspace is
+  judged by its target, and a listed path that is missing or not a directory allows nothing.
+- **Entries** are absolute paths without `.` or `..` parts; `~` and variables are not
+  expanded (a bare `~` is YAML null, which is not a path). An entry may not itself be a
+  symlink, and no link met resolving it may sit in a directory that is in the data root, a
+  temporary directory or a listed root, because whoever can write there could repoint it and
+  so choose what is allowed. A value that is not a list, or any bad entry, refuses the whole
+  run; the list is never partly applied.
+- **Source:** only `config.md`, which neither a run nor a sandboxed Codex orchestrator can
+  write. The same key in `project.md`, a type, a task, a brief or `defaults` is ignored.
+- A refusal is `refused` (§10.2), names the field and says what to do. The launcher reads
+  the list only for a run that is given workspaces, after the brief and CLI checks.
+
 ### 9.7 The Codex orchestrator (D-A)
 
 A sandboxed Codex orchestrator must not be able to edit the launcher, its libraries or
@@ -1049,10 +1093,14 @@ sets `launch: cli`. (The check goes by the declared kind: a repository must be d
 
 For the other kinds, a user who sets `launch: native` adds each workspace directory (for
 `sqlite`, the file's parent directory) as a writable directory on the orchestrator's start
-command (only directories that pass the refused-roots rules, §9.6). This widens the
-orchestrator itself: it, and every native run, can then write those directories. The
-orchestrator runs `check-sandbox --data-root <data root> --writable <dir>` for them before
-writing the run's brief (§7.6, §8.2 step 1).
+command (only directories that pass the refused-roots rules, §9.6, and lie inside
+`allowed_workspace_roots`). This widens the orchestrator itself: it, and every native run,
+can then write those directories. The orchestrator runs `check-sandbox --data-root <data
+root> --writable <dir>` for them before writing the run's brief (§7.6, §8.2 step 1); it
+fails for a directory that is not writable or not inside a listed root, and for an unset or
+empty list. This is a check the orchestrator is instructed to run, on the paths it passes:
+nothing enforces it, it does not apply the refused-roots rules, and it does not look at
+other writable directories on the start command.
 
 ### 9.9 Limits
 
@@ -1106,8 +1154,9 @@ writing the run's brief (§7.6, §8.2 step 1).
   should inspect `.git` before trusting it.
 - **What a sandboxed Codex orchestrator can still do:** write anything under `projects/`
   (all jobs' files, `project.md`, task files, briefs, `projects/AGENTS.md`) and temp; so it
-  can point a CLI work run at any directory the refused-roots rules allow, including one
-  whose files the user later executes. It can make a Codex run fail by planting a link, but
+  can point a CLI work run at any directory inside `allowed_workspace_roots` that the
+  refused-roots rules allow, including one whose files the user later executes. A broad
+  listed root (home, say) leaves only those rules; narrow roots limit it more. It can make a Codex run fail by planting a link, but
   not redirect a write. It cannot reach the launcher, its libraries, `config.md` or
   `~/.codex` from its own sandbox, provided no other `allow` rule is installed and the user
   approves no other escalation (§9.7). Through a Claude CLI run, see the next item.
@@ -1253,7 +1302,7 @@ reason `error` (§10.1). Categories:
 | `not-logged-in` | Authentication failed (Claude `authentication_failed`; Codex repeated 401 errors) |
 | `usage-limit` | Out of usage (Claude `rate_limit`, status 429, "You've hit your … limit"; Codex usage or rate limit messages, untested) |
 | `bad-request` | The model or effort was rejected (Claude `model_not_found`, `invalid_request`; Codex `turn.failed` with an invalid request or unsupported value) |
-| `refused` | The launcher refused the brief (validation, writable-root, CLI-location or Claude temp directory rules), with its message; recorded by `start` in `status.json` (§8.1) |
+| `refused` | The launcher refused the brief (validation, writable-root, allowed-workspace-root, CLI-location or Claude temp directory rules), with its message; recorded by `start` in `status.json` (§8.1) |
 | `invalid-output` | The process succeeded but the output is missing, not a regular file or not valid (§6.1) |
 | `launch-error` | The supervisor could not start the CLI |
 | `crash` | Anything else, including unknown errors |
@@ -1655,4 +1704,5 @@ records and update context; it is not part of the harness yet.
 - Compacting job history
 - Learning and updating context from job results
 - Automatic fallback between providers, and providers other than Claude and Codex
-- Optional folder protections, such as an allow-list of workspace roots
+- Folder protections beyond `allowed_workspace_roots` (§9.6), and applying it to native
+  Claude work runs

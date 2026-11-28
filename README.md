@@ -82,7 +82,8 @@ Do this yourself, not from inside an agent session. In every example, replace
 `projects/_default/` and `projects/AGENTS.md` (the Codex entry point).
 
 **An existing data root** (from an earlier harness version) gets only the missing files, so
-its `config.md` is unchanged: add `clis` yourself, and check `harness_path`.
+its `config.md` is unchanged: add `clis` and `allowed_workspace_roots` yourself, and check
+`harness_path`.
 
 ### 3. Configure `config.md`
 
@@ -92,6 +93,8 @@ harness_path: /Users/you/harness
 clis:
   claude: /Users/you/.local/bin/claude      # see: command -v claude
   codex: /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
+allowed_workspace_roots:                    # where workspaces may be; unset or [] = none
+  - /Users/you/src
 defaults:
   model: sonnet
   effort: default
@@ -108,6 +111,19 @@ Name the program itself, or a wrapper script kept beside it. The launcher doesn'
 variables such as `CODEX_HOME` or `CLAUDE_CONFIG_DIR`; if a CLI needs one, point `clis` at a
 wrapper that sets it. `harness_path` and `clis` are read only from `config.md`, and
 orchestrators never edit that file.
+
+`allowed_workspace_roots` lists the directories that may hold workspaces. A **CLI work run**
+is refused unless every workspace it is given, and every git directory that comes with it, is
+a listed directory or inside one; the [native Codex opt-in](#codex-work-runs) is checked the
+same way. **If the list is missing or empty, every such run is refused.**
+
+- List real directories as absolute paths (no `~`, no `..`, not a symlink). Keep the list
+  narrow: it is what limits where a sandboxed Codex orchestrator can send a work run.
+- For a linked git worktree, list the main repository too (or a directory containing both).
+  For a `sqlite` file, the file's directory must be inside the list.
+- It adds to the [refused locations](#workspaces-the-launcher-refuses) and lifts none.
+- It is read only from `config.md`. Review and decide runs, runs without workspaces and
+  native Claude work runs are not affected by it.
 
 ### 4. Pick the Python interpreter
 
@@ -408,9 +424,10 @@ sandbox: write access only to its job files and those workspaces.
 
 **Opt-in: `launch: native`** (in `defaults`, a type or a task) makes it a subagent that
 shares the orchestrator's sandbox. It works only for workspaces of kind `folder`, `sqlite`
-or `other`. **Git workspaces are not supported** (the sandbox keeps `.git` read-only; don't
-work around that by adding a git directory). In the start command, list the workspace
-directories (for `sqlite`, the file's parent directory) instead of the empty list:
+or `other`, inside `allowed_workspace_roots`. **Git workspaces are not supported** (the
+sandbox keeps `.git` read-only; don't work around that by adding a git directory). In the
+start command, list the workspace directories (for `sqlite`, the file's parent directory)
+instead of the empty list:
 
 ```bash
   -c 'sandbox_workspace_write.writable_roots=["/Users/you/documents-workspace"]' \
@@ -421,8 +438,10 @@ those directories (including hooks of any repository nested in them), not just o
 run. Add only directories that pass the
 [refused-location rules](#workspaces-the-launcher-refuses). Nothing checks all of those
 rules for you here: `check-sandbox` catches access to the launcher, `config.md` and
-`~/.codex`, and that the workspace is writable. Run it before using the setup (the
-orchestrator also runs it before each such run, and halts if it fails):
+`~/.codex`, and that each `--writable` directory is writable and inside
+`allowed_workspace_roots`. It checks nothing about other directories you add to the start
+command. Run it before using the setup (the orchestrator also runs it before each such run,
+and halts if it fails):
 
 ```bash
 CODEX=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
@@ -469,7 +488,7 @@ is retried, and the provider is never switched for you. Fix the cause, then ask 
 | `not-logged-in` | Log in to that CLI |
 | `usage-limit` | Wait, or change `provider` / `review_provider` |
 | `bad-request` | Correct the model or effort |
-| `refused` | Read the message (often a [workspace location](#workspaces-the-launcher-refuses), or [Claude's temp directory](#claude-temp-directory)) |
+| `refused` | Read the message (often `allowed_workspace_roots` in [`config.md`](#3-configure-configmd), a [workspace location](#workspaces-the-launcher-refuses), or [Claude's temp directory](#claude-temp-directory)) |
 | `invalid-output`, `crash`, `launch-error` | Read `events.jsonl` and `stderr.log` in `<name>.cli.superseded-failed-<time>/`. "Stopped by signal" soon after the start means your runtime killed it: ask the orchestrator to use `run` |
 
 **A `needs-human` halt** means a run has a question. The orchestrator relays it. Write your
@@ -482,7 +501,10 @@ reset it.
 
 ## Workspaces the launcher refuses
 
-A CLI run is refused if a workspace (or its git directory):
+A CLI work run is refused if a workspace (or its git directory) is not inside a directory
+listed in [`allowed_workspace_roots`](#3-configure-configmd), which includes every workspace
+when the list is missing or empty. Even inside a listed directory, a CLI run is refused if a
+workspace (or its git directory):
 
 - is or contains your home directory;
 - is, contains or lies inside the harness repo or its git directory, `~/.claude` or
@@ -511,13 +533,14 @@ files and their task's workspaces, with network off. Neither is complete contain
 
 - **A sandboxed Codex orchestrator can write everything under `projects/`** (all jobs,
   `project.md`, task files, briefs) and temporary directories. So through the allowed `start`
-  command it can point a CLI work run at **any workspace the refusals allow**, including one
-  holding files you later execute (for example `~/bin`, a user-writable `/opt/homebrew/bin`,
-  or a repository with its own `.envrc` or `.claude/settings.json`). Its own sandbox keeps it
-  from writing the launcher, `config.md` or `~/.codex`, as long as the harness rule is the
+  command it can point a CLI work run at **any workspace inside `allowed_workspace_roots` that
+  the refusals allow**, including one holding files you later execute (for example, if you
+  list them, `~/bin`, a user-writable `/opt/homebrew/bin`, or a repository with its own
+  `.envrc` or `.claude/settings.json`). Its own sandbox keeps it from writing the launcher, `config.md` or `~/.codex`, as long as the harness rule is the
   only `allow` rule and you approve no other escalation. Claude runs it starts need the
   extra protection [below](#claude-temp-directory), which has a gap. Check `project.md`
-  workspaces you didn't write. Further folder protections are not part of this version.
+  workspaces you didn't write. There are no folder protections beyond that list and the
+  refusals.
 - **It can read your files** (the sandbox limits writing, not reading) and, through runs it
   starts, send what it puts in job files to a model provider.
 - **Git hooks and config.** A work run needs the git directory to commit. `hooks`, `config`

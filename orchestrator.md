@@ -57,11 +57,16 @@ holding this file. It never overwrites. Don't build the data root by hand.
 
 **Both:**
 
-- Read `config.md`. Note `harness_path`, `clis` and `defaults`. `clis` says where the CLIs
-  are. A Codex orchestrator needs **both** `clis` entries set (its rule disables `PATH`
-  lookup). You never edit `config.md`; ask the user to.
+- Read `config.md`. Note `harness_path`, `clis`, `allowed_workspace_roots` and `defaults`.
+  `clis` says where the CLIs are. A Codex orchestrator needs **both** `clis` entries set (its
+  rule disables `PATH` lookup). `allowed_workspace_roots` lists where workspaces of CLI work
+  runs and of the Codex native opt-in may be (unset or empty: nowhere; spec §9.6). The
+  launcher and `check-sandbox` apply it; don't judge it yourself, and don't change a task or
+  a launch method to get around it. You never edit `config.md`; ask the user to.
 - On a new data root, tell the user: reviews run on the **other** provider by default, so
-  with only one subscription they should set `review_provider: same` in `config.md`.
+  with only one subscription they should set `review_provider: same` in `config.md`, and
+  that CLI work runs with workspaces are refused until they list directories in
+  `allowed_workspace_roots` there.
 - **Harness version:** `git -C <harness> rev-parse --short HEAD`, with `-dirty` appended if
   `git -C <harness> status --porcelain` shows changes. Use `uncommitted` if there's no
   commit.
@@ -279,8 +284,11 @@ the decider alone.
        ask me to resume." Don't suggest making a git directory writable.
      - Then run `check-sandbox --data-root <data root> --writable <dir>`, one `--writable`
        per workspace: its path, or for `sqlite` the file's parent directory. If it fails,
-       halt, saying the user must restart Codex with those directories added as writable
-       (this lets you write them too), or drop `launch: native`.
+       halt with its message. For a `not writable:` line, say the user must restart Codex
+       with those directories added as writable (this lets you write them too), or drop
+       `launch: native`. For a `not allowed:` line, say the user must add a directory that
+       contains the workspace to `allowed_workspace_roots` in `config.md` (or correct that
+       list, as the message says); restarting Codex doesn't help with that.
 3. **Make sure** the task is `running` in `job.md` (do this before creating its
    `attempts/`). Create the round directory (and `reviews/`).
 4. **Write each brief** from `templates/brief.md`:
@@ -508,6 +516,9 @@ work, then reviews in the task's order, then decision. The first fills `halt`:
 | `provider` | failures only: that run's provider |
 | `category` | failures only: from `status`; `invalid-output` for a native run |
 | `log` | failures only: the superseded `events.jsonl` if the report's `log` wasn't `null`; else `null` |
+
+For a `refused` failure that names `allowed_workspace_roots`, tell the user to add the
+directory to that list in `config.md` (or move the workspace) and ask you to resume.
 
 The user may edit `plan.md` and `task.md` (keeping them in agreement), `project.md` and
 `config.md` while the job is halted, or reset a task by setting it `pending`. Nothing is
