@@ -247,7 +247,8 @@ are three layers:
 
 A type name resolves to the most specific layer that has it: project, then user, then
 built-in. To force a layer, qualify the name: `builtin:reviewer`, `user:reviewer`,
-`project:reviewer`. If none exists, the job halts with `plan-flaw`.
+`project:reviewer`. If none exists, `resolve` fails and the job halts with `error`, like any
+`resolve` error (§8.2).
 
 Built-in types: `planner`, `plan-reviewer`, `worker`, `reviewer`, `decider`. A decide run
 always uses type `decider` (resolved through the layers).

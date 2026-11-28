@@ -27,7 +27,8 @@ question is and which of these situations you're in:
 
 - `task.md`, this round's reviews and `work.md`, and earlier rounds as needed.
 - `harness:docs/severity.md`.
-- The work itself, only as much as needed to judge the findings.
+- The work itself, only as much as needed to judge the findings. Workspace changes are
+  visible with `git -C <absolute path> log`, `diff` and `show`. Don't change anything.
 
 ## How to decide
 
@@ -37,6 +38,8 @@ carried forward, so it isn't lost. At the round limit, `proceed` with critical f
 open only if the work still meets its goal enough for later tasks to build on it;
 otherwise reject.
 
-## Write
+## Output
 
-`decision.md`, following `harness:templates/decision.md`.
+Your decision (`decision.md`), following `harness:templates/decision.md`. Deliver it as
+your brief's `output_mode` says (`harness:docs/runs.md`): `write` the file, or `return` it
+as your final response without writing anything.

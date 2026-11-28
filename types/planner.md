@@ -25,9 +25,10 @@ In `tasks/000-plan/output/`:
 
 1. `plan.md`, following `harness:templates/plan.md`. The frontmatter holds the DAG; the
    body explains the approach and why it's ordered this way.
-2. `tasks/<task-id>.md` for every task, following `harness:templates/task.md`.
+2. `tasks/<task-id>.md` for every task, following `harness:templates/task.md`. Any
+   provider, launch, model or effort field must be the same in both.
 
-Then `work.md` in your round directory.
+Then `work.md` (your brief's `output`).
 
 ## What makes a good plan
 
@@ -47,9 +48,17 @@ Then `work.md` in your round directory.
   data correctness…) where the risk calls for it, and give each a clear `focus`.
 - **Workspace conflicts are avoided** by ordering, not hope. If two tasks change the same
   files, one depends on the other.
-- **Models and effort** come from the type unless there's a reason to override. Use
-  `opus` for work that's hard to get right; keep reviewers on the default unless their
-  focus needs more.
+- **Models and effort** come from the type unless there's a reason to override. Give work
+  that's hard to get right a stronger model; keep reviewers on the default unless their
+  focus needs more. A run may be on Claude or Codex, so write the override in a provider
+  block (`claude: {model: opus}`, `codex: {effort: high}`); a flat `model` or `effort` is
+  used only if it fits the provider that runs. Don't invent model names.
+- **Provider and launch** are normally left unset: work runs on the orchestrator's provider
+  and reviews on the other one. Set `provider` (work run), `review_provider` (a task's
+  reviews), `launch` (work run), or a reviewer's `provider` or `launch`, only when the
+  request or the task gives a reason, and say why in the plan. Don't turn off
+  cross-provider review unasked, and don't set `launch: native` on a task with workspaces
+  unless the request asks (`harness:docs/spec.md` §7).
 
 ## Don't
 
