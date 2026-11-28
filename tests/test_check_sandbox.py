@@ -101,6 +101,67 @@ class PureCheck(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("created in %s" % self.codex, problems[0])
 
+    def test_codex_home_is_probed_even_with_rules(self):
+        os.chmod(self.codex, 0o755)
+        problems = self.check()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("created in %s" % self.codex, problems[0])
+
+    def test_missing_anchors_fail(self):
+        os.chmod(self.root, 0o755)
+        os.chmod(os.path.join(self.root, "config.md"), 0o644)
+        os.unlink(os.path.join(self.root, "config.md"))
+        self.assertIn("missing: %s has no config.md" % self.root, self.check()[0])
+        problems = sandboxcheck.check_sandbox(self.repo, os.path.join(self.tmp, "nope"),
+                                              self.home, [self.codex])
+        self.assertIn("is not a directory", problems[0])
+        problems = sandboxcheck.check_sandbox(os.path.join(self.tmp, "norepo"), self.root,
+                                              self.home, [self.codex])
+        self.assertTrue(any("has no bin/harness-run" in p for p in problems), problems)
+
+    def test_harness_git_directory(self):
+        os.chmod(self.repo, 0o755)
+        git_dir = os.path.join(self.repo, ".git")
+        os.makedirs(os.path.join(git_dir, "hooks"))
+        for leaf in ("config", "HEAD"):
+            with open(os.path.join(git_dir, leaf), "w") as handle:
+                handle.write("x\n")
+        self.lock_down()
+        self.assertEqual(self.check(), [])
+        for path, needle in ((os.path.join(git_dir, "config"), "can be opened for writing"),
+                             (os.path.join(git_dir, "hooks"), "created in"),
+                             (git_dir, "created in")):
+            with self.subTest(path=path):
+                os.chmod(path, 0o755 if os.path.isdir(path) else 0o644)
+                problems = self.check()
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(path, problems[0])
+                self.assertIn(needle, problems[0])
+                os.chmod(path, 0o555 if os.path.isdir(path) else 0o444)
+
+    def test_linked_harness_checkout(self):
+        """A worktree checkout: its .git file, the entry and the common directory."""
+        os.chmod(self.repo, 0o755)
+        common = os.path.join(self.tmp, "common")
+        entry = os.path.join(common, "worktrees", "repo")
+        os.makedirs(os.path.join(common, "hooks"))
+        os.makedirs(entry)
+        for path, text in ((os.path.join(self.repo, ".git"), "gitdir: %s\n" % entry),
+                           (os.path.join(entry, "commondir"), "../..\n"),
+                           (os.path.join(common, "config"), "x\n")):
+            with open(path, "w") as handle:
+                handle.write(text)
+        self.lock_down()
+        files, directories = sandboxcheck.targets(self.repo, self.root, self.home, [self.codex])
+        for path in (os.path.join(self.repo, ".git"), os.path.join(entry, "commondir"),
+                     os.path.join(common, "config")):
+            self.assertIn(path, files)
+        for path in (entry, common, os.path.join(common, "hooks")):
+            self.assertIn(path, directories)
+        self.assertEqual(self.check(), [])
+        os.chmod(os.path.join(self.repo, ".git"), 0o644)
+        self.assertIn(os.path.join(self.repo, ".git"), self.check()[0])
+
     def test_symlinked_config_is_checked_through_the_link(self):
         target = os.path.join(self.writable, "real-config.md")
         with open(target, "w") as handle:

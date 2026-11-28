@@ -168,7 +168,10 @@ class WorkspaceRoots(L.ScratchCase):
             (self.project_dir, "data root"),
             (os.path.join(self.root, "runtime"), "data root"),
         ]
-        if os.path.isdir(live):
+        # The live checkout counts only when this checkout is a worktree of it (not in a
+        # copy of the workspace).
+        if os.path.isdir(live) and any(
+                L.roots.overlaps(live, p) for p in anchors.launcher_paths(L.REPO)[1:]):
             cases.append((live, "launcher"))
         for path, needle in cases:
             if not os.path.isdir(path):

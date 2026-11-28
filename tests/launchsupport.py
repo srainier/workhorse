@@ -32,6 +32,13 @@ def git(*args, cwd=None):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _remove_if_empty(path):
+    try:
+        os.rmdir(path)
+    except OSError:
+        pass
+
+
 def document(fields, body="Body.\n"):
     return support.document(fields, body)
 
@@ -41,6 +48,7 @@ class ScratchCase(unittest.TestCase):
 
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
+        self.addCleanup(_remove_if_empty, SCRATCH)  # runs last: cleanups run in reverse
         self.base = os.path.join(SCRATCH, binascii.hexlify(os.urandom(6)).decode())
         os.mkdir(self.base)
         self.addCleanup(shutil.rmtree, self.base, True)
