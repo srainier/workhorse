@@ -840,7 +840,10 @@ A sandboxed Codex orchestrator must not be able to edit the launcher, its librar
   CLI runs need the network), through a user rules file under `~/.codex/rules/` that the user
   installs (`templates/codex-harness.rules`): `prefix_rule`s allowing exactly
   `["<python3>", "-I", "<harness>/bin/harness-run", "start", "--data-root", "<data root>",
-  "--no-path-lookup"]` and the same for `run`. No project-scoped rules.
+  "--no-path-lookup"]` and the same for `run`. No project-scoped rules. A Codex
+  orchestrator therefore needs both `clis` entries in `config.md`. The rule also matches
+  extra arguments after the prefix, so the launcher refuses a second `--data-root` and
+  unknown options (§8.1).
   - **`<python3>` is the real interpreter, not a shim.** The first program the escalated
     command runs must be one the sandboxed session cannot redirect. `/usr/bin/python3` (and so
     the `#!` line of `bin/harness-run`, and `/usr/bin/env python3`) is an `xcrun` shim that
@@ -854,9 +857,11 @@ A sandboxed Codex orchestrator must not be able to edit the launcher, its librar
     commands and the orchestrator's invocation all use that path; the orchestrator never
     starts the command with `/usr/bin/` or `env`. How the user records it for the
     orchestrator (the installed rules file, which the session can read, or the setup
-    instructions) is part of the setup documentation (task 007). A Codex orchestrator therefore needs both `clis` entries in
-  `config.md`. The rule also matches extra arguments after the prefix, so the launcher
-  refuses a second `--data-root` and unknown options (§8.1).
+    instructions) is part of the setup documentation (task 007). The offline check
+    `codex execpolicy check` matches the exact token list (with or without more arguments)
+    and none of `/usr/bin/python3 …`, the bare `<harness>/bin/harness-run …`, `/usr/bin/env
+    python3 …`, `python3 …`, the list without `-I` or without `--no-path-lookup` (task 004,
+    `output/evidence/execpolicy/`).
 - **At every session start** the Codex orchestrator confirms its working directory is
   `<data root>/projects` and runs `harness-run check-sandbox`; if either fails it changes
   nothing and tells the user how to restart.

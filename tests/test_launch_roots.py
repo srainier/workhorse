@@ -235,8 +235,9 @@ class WorkspaceRoots(L.ScratchCase):
         # Made just before prepare: git's background maintenance may prune a hand-made entry.
         entry = os.path.join(ws, ".git", "worktrees", "a b")
         os.makedirs(entry)
+        self.write(os.path.join(entry, "locked"), "")  # git worktree prune skips locked entries
         self.assertRefusedWith("protected path %s/commondir: has characters" % entry, brief)
-        os.rmdir(entry)
+        L.shutil.rmtree(entry)
         self.prepare(brief)
 
     def granted(self, plan):

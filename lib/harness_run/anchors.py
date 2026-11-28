@@ -24,7 +24,8 @@ from .errors import HarnessError, LaunchRefusal, show, show_path
 from .files import MissingFile, Source
 from .paths import is_within, overlaps, real_directory
 
-# The rule fixes this prefix: harness-run start --data-root <root> --no-path-lookup.
+# The rule fixes this prefix (spec section 9.7):
+# <python3> -I <harness>/bin/harness-run start --data-root <root> --no-path-lookup.
 DATA_ROOT_FLAG = "--data-root"
 NO_PATH_LOOKUP_FLAG = "--no-path-lookup"
 LAUNCH_SUBCOMMANDS = ("start", "run")
