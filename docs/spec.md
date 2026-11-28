@@ -394,9 +394,9 @@ So an explicit `launch: native` that the runtime can't honor still resolves to `
 4, 5), and a Codex work run with a workspace is native only when the first `launch` value
 present in its order is `native` (a higher `auto` or `cli` wins over a lower `native`): the
 user's opt-in, which needs the orchestrator's own sandbox widened (§9.8). Before writing
-such a run's brief, a Codex orchestrator runs `harness-run check-sandbox --writable <path>`
-for each named workspace and, if one isn't writable, writes no brief and halts with `error`
-(§8.2).
+such a run's brief, a Codex orchestrator applies the checks of §9.8: no named workspace may
+be kind `git`, and each must pass `harness-run check-sandbox --writable`. Otherwise it
+writes no brief and halts with `error` (§8.2). `resolve` doesn't make these checks.
 
 **No fallback applies.** The CLI probe found a Codex CLI work command that passes every
 boundary test, so Codex CLI work runs with workspaces are supported; the plan's fallback
@@ -485,9 +485,10 @@ sets provider fields. Values are written `provider / model / effort / launch (re
    `claude / sonnet / default / cli (provider-differs)`.
 6. **The same with `launch: native`.** As 5, with `defaults.launch: native` in `project.md`.
    Rule 3 needs `auto`, so it doesn't match; the runtime can pass `default`/`default`; rule
-   6. → `codex / default / default / native (native)`. Before launching, the orchestrator
-   runs `check-sandbox --writable <api path>` and halts if it fails. If the worker type
-   instead had `codex: {model: gpt-6.1-sol}`, rule 4 →
+   6. → `codex / default / default / native (native)`. Before writing the brief, the
+   orchestrator applies §9.8: if `api` is kind `git` it halts with `error`; if it is kind
+   `folder` it runs `check-sandbox --writable <api path>` and halts if that fails. If the
+   worker type instead had `codex: {model: gpt-6.1-sol}`, rule 4 →
    `codex / gpt-6.1-sol / default / cli (native-model)`.
 7. **Blocks and levels.** Claude Code orchestrator; task `provider: codex`, `model: opus`;
    type `codex: {model: gpt-6.1-sol, effort: high}`, `effort: low`. Model: task has no
@@ -553,7 +554,7 @@ interactive use. Subcommands:
 | `run --data-root <path> [--no-path-lookup] <brief>` | The same supervision in the foreground, for a runtime that kills detached processes. | outside, through the user's rule |
 | `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed, interrupted, not started or an anomaly, and none running; 2: any still running; 3: nothing reported (§8.5). Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
-| `check-sandbox [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable. Changes nothing. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
+| `check-sandbox [--data-root <path>] [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable. Changes no existing file; where it can create files (the failing case), it creates probe files and removes them at once. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
 | `init [--data-root <path>]` | Creates a data root (§3) including `config.md` and `projects/AGENTS.md`; never overwrites. | run by the user in an ordinary terminal |
 
 For `start` and `run`, `--data-root` must come right after the subcommand, exactly once; a
@@ -590,10 +591,11 @@ together (all of the round's reviewers, or those being rerun), or the decision a
 
 1. **Resolve** every run of the group with `harness-run resolve` (`--work-brief` is the
    round's current `work.brief.md`, for reviews). For a native Codex work run with
-   workspaces, also run `check-sandbox --writable` for each workspace (§7.6). All of this
-   happens **before any brief of the group is written**. On any error, write no brief and
-   halt with `error` and the message (`halt.detail`); never change a provider or setting
-   yourself.
+   workspaces, also apply the checks of §9.8. If a run resolved to `native` and the
+   orchestrator has no way to spawn a fresh subagent, that is a pre-launch error too (the
+   user sets `launch: cli`). All of this happens **before any brief of the group is
+   written**. On any error, write no brief and halt with `error` and the message
+   (`halt.detail`); never change a provider or setting yourself.
 2. **Write the briefs** from `templates/brief.md` with the resolved values, `output_mode`
    (§8.3) and the run-specific notes, including the superseded-runs note (§11.5). A task's
    first brief is written only after the task is `running` in `job.md` (§13).
@@ -970,11 +972,22 @@ A sandboxed Codex orchestrator must not be able to edit the launcher, its librar
 ### 9.8 Native Codex work runs (opt-in)
 
 A native Codex subagent inherits the orchestrator's sandbox, which cannot write workspaces.
-A user who sets `launch: native` for Codex work runs with workspaces adds each workspace as
-a writable directory on the orchestrator's start command (only directories that pass the
-refused-roots rules, §9.6). This widens the orchestrator itself: it, and every native run,
-can then write those workspaces. The orchestrator runs `check-sandbox --writable` for each
-before writing the run's brief (§7.6, §8.2 step 1).
+
+**Git workspaces are not supported.** Codex `workspace-write` keeps `.git` read-only even
+inside a writable root, so such a run could edit files but not commit. Making git
+directories writable would let the orchestrator itself change hooks and config, and a linked
+worktree's common directory may be one that must stay protected (§9.6). So if any workspace
+of the task is not declared kind `sqlite`, `folder` or `other` in `project.md`, the
+orchestrator writes no brief and halts with `error`; the user removes `launch: native` or
+sets `launch: cli`. (The check goes by the declared kind: a repository must be declared
+`git`.)
+
+For the other kinds, a user who sets `launch: native` adds each workspace directory (for
+`sqlite`, the file's parent directory) as a writable directory on the orchestrator's start
+command (only directories that pass the refused-roots rules, §9.6). This widens the
+orchestrator itself: it, and every native run, can then write those directories. The
+orchestrator runs `check-sandbox --data-root <data root> --writable <dir>` for them before
+writing the run's brief (§7.6, §8.2 step 1).
 
 ### 9.9 Limits
 
@@ -1390,7 +1403,9 @@ A job starts with only `000-plan` in `tasks/`. That task's work type is `planner
 reviewer is `plan-reviewer`, and it follows the same rules as any other task, including the
 provider rules (§7.3). When it finishes, the orchestrator **publishes the plan**: it copies
 `000-plan/output/plan.md` to the job's `plan.md` and each `000-plan/output/tasks/<id>.md` to
-`tasks/<id>/task.md`. From then on the plan is frozen.
+`tasks/<id>/task.md`. From then on the plan is frozen. If `000-plan` is `done` but `job.md`
+lists no other task (publishing failed or was cut short), the orchestrator publishes before
+doing anything else, keeping any `plan.md` or `task.md` the job already has.
 
 The orchestrator then runs tasks one at a time in plan order. A task is runnable when it
 is `pending` and every task in its `depends_on` is `done`. The orchestrator sets a task

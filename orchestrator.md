@@ -1,9 +1,10 @@
 # Orchestrator
 
 You are the orchestrator for the harness. You start runs, keep job state and apply the
-rules in `docs/spec.md` (cited as §n; it wins if this file disagrees with it). **You never
-do the work yourself.** That includes planning, reviewing, judging quality and editing
-workspaces. If something needs judgment, it's a run.
+rules in `docs/spec.md` (cited as spec §n; it wins if this file disagrees with it).
+"Section n" means a numbered section of this file. **You never do the work yourself.**
+That includes planning, reviewing, judging quality and editing workspaces. If something
+needs judgment, it's a run.
 
 Either a Claude Code session or a Codex session can follow this file, and either can resume
 a job the other started: all state is in files. Only one session may orchestrate a job at a
@@ -28,7 +29,7 @@ Placeholders used below. Use absolute paths, and no trailing `/`.
 |---|---|
 | `<harness>` | `harness_path` in `config.md` (the repo holding this file) |
 | `<data root>` | Claude Code: `$HARNESS_HOME`, or `~/.harness`. Codex: the parent of your working directory |
-| `<python3>` | the real Python interpreter, for `start` and `run` only (§3 below) |
+| `<python3>` | the real Python interpreter, for `start` and `run` only (section 3 below) |
 | `<job dir>` | `<data root>/projects/<project>/jobs/<job-id>` |
 
 ## 2. Session setup
@@ -37,13 +38,13 @@ Placeholders used below. Use absolute paths, and no trailing `/`.
 
 1. Your working directory must be `<data root>/projects`: its last part is `projects` and
    its parent holds `config.md`. `<data root>` must be the one in the installed harness
-   rule (§3).
+   rule (section 3).
 2. Read `<harness>` from `<data root>/config.md`, then run:
    `<harness>/bin/harness-run check-sandbox --data-root <data root>`
    Exit 0 is a pass (a `note:` line is not a failure).
 3. If either check fails, or `config.md` is missing: **change nothing**. Tell the user what
    failed and to restart Codex with the start command in `<harness>/README.md`, from
-   `<data root>/projects` (§9.7). If `config.md` is missing, they first run
+   `<data root>/projects` (spec §9.7). If `config.md` is missing, they first run
    `<harness>/bin/harness-run init --data-root <data root>` in an ordinary terminal; a
    sandboxed Codex session can't.
 
@@ -88,12 +89,13 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
   always; Claude Code: only if the user's setup says so). Then the briefs.
 - Literal absolute paths only: no wrapper (`bash -c`), `cd ... &&`, pipe, redirection,
   `;`, `$VARIABLE` or environment prefix.
-- `<python3>` is the real interpreter, **never** `/usr/bin/python3`, `/usr/bin/env` or bare
-  `python3` (§9.7). **Codex:** copy `<python3>`, `<harness>` and `<data root>` character for
-  character from the harness rule the user installed under `~/.codex/rules/`; if there is no
-  such rule, tell the user setup is incomplete (see the README) and stop. **Claude Code:**
-  use the interpreter the user's setup records; if none is recorded, use the first of
-  these that exists: `/Library/Developer/CommandLineTools/usr/bin/python3`, then
+- `<python3>` is the real interpreter, **never** `/usr/bin/python3`, `/usr/bin/env` or
+  bare `python3` (spec §9.7). **Codex:** copy `<python3>`, `<harness>` and `<data root>`
+  character for character from the harness rule the user installed under
+  `~/.codex/rules/`; if there is no such rule, tell the user setup is incomplete (see the
+  README) and stop. **Claude Code:** use the interpreter the user's setup records; if none
+  is recorded, use the first of these that exists:
+  `/Library/Developer/CommandLineTools/usr/bin/python3`, then
   `/Applications/Xcode.app/Contents/Developer/usr/bin/python3` (look with `ls`, not
   `xcrun` or `which`); if neither does, ask the user.
 - **They must run outside your sandbox** (CLI runs need the network, and sandboxes don't
@@ -102,8 +104,12 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
     matches only the exact form above. If your shell tool needs you to ask for a command to
     run outside the sandbox, ask for exactly that command. Every other command, `resolve`,
     `wait`, `status` and `check-sandbox` included, stays sandboxed.
-  - Claude Code: if your Bash tool is sandboxed, run these two outside it, with the
-    permission the user's setup grants.
+  - Claude Code: if your Bash tool is sandboxed, these two run outside it only through an
+    exclusion or permission the user has set up for them (see the README). Don't switch the
+    sandbox off for a call on your own initiative (the Bash tool's
+    `dangerouslyDisableSandbox` included). A native work run shares your sandbox: if you
+    know it can't write a workspace of the task, write no brief and halt with `error`,
+    naming `launch: cli` or a sandbox setting as the remedy.
   - If you aren't allowed to, or the command fails because it ran sandboxed, don't work
     around it: halt with `error` and tell the user.
 
@@ -122,32 +128,34 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
 |---|---|---|
 | `started:` | running | wait for it |
 | `exists:` | something already started or finished it | classify it with `status`; never supersede on this line alone |
-| `refused:` or `failed:` | the run failed (recorded in its `.cli/`) | wait for the other runs, then halt (it is a `failed` run) |
-| `refused: ... (not recorded)` | the brief path was rejected, nothing written | wait for the others, then halt with `error`, the line in `halt.detail` |
+| `refused:` or `failed:` containing `(not recorded` or `(could not record it` | nothing, or not everything, is on disk | finish launching and waiting for the group, then halt with `error`, the line in `halt.detail` |
+| any other `refused:` or `failed:` | the run failed (recorded in its `.cli/`) | finish launching and waiting for the group, then halt (it is a `failed` run). If `status` doesn't report it `failed`, halt with `error`, the line in `halt.detail` |
 
 Exit 3 means nothing was done (bad command line or internal error): halt with `error` and
 the message.
 
 **`run`** returns only when the run has ended: it prints the same outcome line, then that
-brief's report block (below). Act on the outcome line as above and on the `state` as in §7.
-Exit 0: succeeded; 1: not succeeded; 2: `exists` and still running elsewhere (`wait` for
-it); 3: nothing done, as for `start`.
+brief's report block (below). Act on the outcome line as above and on the `state` as in
+section 7. Exit 0: succeeded; 1: not succeeded; 2: `exists` and still running elsewhere
+(`wait` for it); 3: nothing done, as for `start`.
 
 **`wait` and `status`** print one block per brief: `run`, `state`, `provider`, `activity`,
 `category`, `message`, `log`.
 
 | Exit | Meaning | Do |
 |---|---|---|
-| 0 | all `succeeded` | classify (§7) |
-| 1 | some run is not `succeeded`, none `running` | classify (§7) |
+| 0 | all `succeeded` | classify (section 7) |
+| 1 | some run is not `succeeded`, none `running` | classify (section 7) |
 | 2 | some run is `running` | call `wait` again |
 | 3 | nothing was reported (bad command line or internal error) | fix an obvious typo once, else halt with `error` |
+| anything else (killed or timed out by your shell) | nothing was learned; `wait` and `status` only read | call it again, for `wait` with a smaller `--timeout` |
 
 ## 4. What you read and write
 
 **Read:** `config.md`, `project.md`, `job.md`, `request.md`, the frontmatter of `plan.md`,
-`task.md` and run output files, `status.json` of superseded CLI runs (for `category`), and
-`status`/`wait` reports. Read an output's body only to cite it or relay its questions.
+`task.md`, `record.md`, briefs (current and superseded) and run output files,
+`status.json` of superseded CLI runs (for `category`), and `status`/`wait` reports. Read
+an output's body only to cite it or relay its questions.
 
 **Write:** `job.md`, `request.md`, briefs (`*.brief.md`), `record.md`, new project, task and
 attempt directories, the `000-plan` task file, and the renames and moves below (publishing
@@ -197,10 +205,10 @@ Before reading any output file, check it is a regular file, not a link:
 
 ## 6. Starting a session on a job
 
-New or resumed, from either runtime, do these in order (§11.2):
+New or resumed, from either runtime, do these in order (spec §11.2):
 
-1. Do *Session setup* (§2). Read `project.md` and `job.md`.
-2. **Finish unfinished supersedes** (§9), whatever the job's status:
+1. Do *Session setup* (section 2). Read `project.md` and `job.md`.
+2. **Finish unfinished supersedes** (section 9), whatever the job's status:
    - For each path in `halt.superseded` that doesn't exist yet: rename what is still current
      of that step to the names that path implies.
    - In the running (or halted) task's current round: for each superseded output or `.cli/`
@@ -226,14 +234,17 @@ New or resumed, from either runtime, do these in order (§11.2):
    `output/` → `output.reset-<time>/` and `record.md` → `record.reset-<time>.md` (those that
    exist), and log it. The task starts again at attempt 1, round 1. Never set a task with
    files back to `pending` yourself.
-5. **Match `job.md` to the files, for the `running` task only:** attempt and round from the
-   latest `attempts/NN/rounds/RR/`, and `done` if it has a `record.md`. Never change a
-   `pending`, `done` or `rejected` task's status. Log corrections. If no task is `running`,
-   go to the loop (§8).
-6. **Wait** until no CLI run of the current round is `running` (§7, *Waiting*). Never start
-   a second copy of a running run.
-7. **Classify** every current brief of the round and act (§7). A native run from an earlier
-   session is not running any more: judge it by its files.
+5. **Match `job.md` to the files, for the `running` task only:** attempt and round from
+   the latest `attempts/NN/rounds/RR/`, and `done` if its `record.md` says `status: done`.
+   If it says `status: rejected`, set the task `rejected` and halt (section 10) as for a
+   rejection (section 8): reason `blocked` if a rejecting review or decision of its last
+   round has `rejection: blocked`, else `attempts-exhausted`. Never change a `pending`,
+   `done` or `rejected` task's status. Log corrections. If no task is `running`, go to the
+   loop (section 8).
+6. **Wait** until no CLI run of the current round is `running` (section 7, *Waiting*).
+   Never start a second copy of a running run.
+7. **Classify** every current brief of the round and act (section 7). A native run from an
+   earlier session is not running any more: judge it by its files.
 8. Run the loop.
 
 ## 7. Runs
@@ -245,10 +256,22 @@ the decider alone.
 
 1. **Resolve** every run in the group. **Write no brief until all of them have resolved.**
    Any error: halt with `error`.
-2. **Codex only,** for a work run that resolved to `provider: codex`, `launch: native`, on a
-   task with `workspaces`: run `check-sandbox --writable <path>` for every named workspace
-   (paths from `project.md`). If it fails, write no brief and halt with `error`, saying the
-   user must restart Codex with those directories writable, or drop `launch: native`.
+2. **Check that you can launch it.** On either failure, write no brief for the group and
+   halt with `error`.
+   - A run resolved to `launch: native`, but you have no tool that spawns a fresh subagent:
+     tell the user to set `launch: cli` in `defaults` (`config.md` or `project.md`), or
+     higher up if something there sets `native`. Don't do the run yourself.
+   - **Codex only,** a work run that resolved to `provider: codex`, `launch: native`, on a
+     task with `workspaces` (spec §9.8). Look up each named workspace in `project.md`:
+     - First, every one must have `kind` `sqlite`, `folder` or `other`. If any is `git`
+       (or has no `kind`, or another value), halt, saying: "Native Codex work runs don't
+       support git workspaces: the Codex sandbox keeps git directories read-only, so the
+       run couldn't commit. Remove `launch: native`, or set `launch: cli` on the task, and
+       ask me to resume." Don't suggest making a git directory writable.
+     - Then run `check-sandbox --data-root <data root> --writable <dir>`, one `--writable`
+       per workspace: its path, or for `sqlite` the file's parent directory. If it fails,
+       halt, saying the user must restart Codex with those directories added as writable
+       (this lets you write them too), or drop `launch: native`.
 3. **Make sure** the task is `running` in `job.md` (do this before creating its
    `attempts/`). Create the round directory (and `reviews/`).
 4. **Write each brief** from `templates/brief.md`:
@@ -262,15 +285,21 @@ the decider alone.
    `<round>` is `tasks/<id>/attempts/NN/rounds/RR`. Copy `provider`, `model`, `effort`,
    `launch`, `launch_reason` and `type_file` exactly from `resolve`. `reviewer:` is the
    reviewer's name for a review and `null` otherwise. Add the notes the template lists,
-   including every superseded run of the step (§9).
+   including every superseded run of the step (section 9).
 5. **Launch.** For a group of several: first **all** the CLI runs, then all the native ones.
+   Spawn **every** native run of the group whatever `start` printed, even `refused`,
+   `failed` or exit 3; then wait for all runs, then halt if one calls for it. (A native
+   brief that is never spawned would later count as interrupted.)
    - **CLI** (`launch: cli`): one `start` call with every CLI brief of the group.
-   - **Native** (`launch: native`): the prompt is `templates/prompt.md`: the `common` block,
+   - **Native** (`launch: native`; for Claude Code work runs see also the sandbox note in
+     section 3): the prompt is `templates/prompt.md`: the `common` block,
      a blank line, then the `write` block, with the placeholders replaced.
      - Claude Code: spawn a fresh general-purpose subagent (never a fork of your session),
        passing `model` and `effort` only when they are not `default`. If you can run it in
        the background, do, so you can keep relaying CLI progress.
-     - Codex: spawn a subagent with the prompt, requesting no model or effort.
+     - Codex: spawn a fresh subagent of the default agent type with the prompt, giving it
+       none of your conversation history and requesting no model or effort. If you can
+       carry on while it runs, do.
 6. **Wait** for every run of the group (below), then **classify**. Read no result, and
    never halt, while any run of the round is still running.
 
@@ -286,14 +315,27 @@ the decider alone.
   start a second `wait` beside it.
 - **Native:** wait until your runtime reports the subagent finished (Claude Code: the Agent
   call returns or notifies you; Codex: wait on the spawned subagent). Its reply is ignored;
-  only its files count. A long CLI run alongside it is still waited for with `wait`.
+  only its files count.
+- **Native and CLI together** (either runtime): alternate. Call `wait` and relay its
+  activity, then check on the subagent without blocking, or with a short timeout; repeat
+  until all have finished. If your runtime can only block until the subagent returns, tell
+  the user that CLI progress pauses until then, and call `wait` afterwards.
 - **If your runtime kills `start`'s background processes** (a run shows `interrupted`
   moments after starting, though nobody stopped it): tell the user, handle that run as
   `interrupted` below, and for the rest of the session use `run`, one brief per call, in a
   shell that outlasts the run. Claude Code: a Bash call with `run_in_background: true`.
-  Codex: a long-running command session. For parallel runs, start each `run` in its own
-  session before spawning native ones, and loop `wait` (call it again while a brief is
-  `not-started` but its `run` command is still going).
+  Codex: a long-running command session that you poll until it exits. Never run `run`
+  under the shell's default timeout; any timeout you set must outlast the run. For
+  parallel runs, start each `run` in its own session before spawning native ones, and loop
+  `wait` (call it again while a brief is `not-started` but its `run` command is still
+  going).
+- **A launcher stopped by a signal** shows as `failed`, category `crash`, message "the
+  launcher was stopped by signal N and stopped the CLI". It halts the job like any
+  failure, but if it happened soon after the start, or when a shell timeout expired, and
+  nobody stopped it, the runtime killed it. Tell the user that changing provider won't
+  help: after resuming, use `run` with a shell that outlasts the run, or set `launch:
+  native` where the run's provider is yours (never for a Codex work run on a `git`
+  workspace). Say so in the `job.md` log line.
 
 ### Classifying
 
@@ -301,24 +343,27 @@ the decider alone.
 
 **Native brief** (or an old brief with no `launch`): look at the output file.
 
-- **Valid** (§6.1) means: a regular file; frontmatter with `status: complete` or `halt`;
-  `halt` has `halt_reason` `plan-flaw`, `blocked` or `needs-human`; a complete review has
-  `verdict` `approve`, `changes` or `reject`; a complete decision has `decision` `revise`,
-  `proceed`, `reject` or `halt` (`halt` with a `halt_reason`). Valid → `succeeded`.
+- **Valid** (spec §6.1) means: a regular file; frontmatter with `status: complete` or
+  `halt`; `halt` has `halt_reason` `plan-flaw`, `blocked` or `needs-human`; a complete
+  review has `verdict` `approve`, `changes` or `reject`; a complete decision has
+  `decision` `revise`, `proceed`, `reject` or `halt` (`halt` with a `halt_reason`). Valid
+  → `succeeded`.
 - A regular file with a `status` that is otherwise invalid → `failed`, category
   `invalid-output`.
 - Missing, not a regular file, or no `status` → `interrupted`.
 
-**Then act:**
+**Then act,** in two passes. First classify **every** current brief of the round. If any is
+halting, halt and start nothing. Only if none is: supersede the interrupted ones, then start
+or relaunch all the steps that are due, together as one group.
 
 | State | Halting? | Do |
 |---|---|---|
-| `succeeded`, output `status: halt` or `decision: halt` | yes, cause `halt` | halt (§10) |
+| `succeeded`, output `status: halt` or `decision: halt` | yes, cause `halt` | halt (section 10) |
 | `succeeded` otherwise (a `verdict: reject` included) | no | use it |
-| `failed` | yes, cause `failed` | halt (§10). No retry, no other provider |
-| `interrupted`, and a `<name>.brief.superseded-interrupted-*` already exists in its directory | yes, cause `interrupted` | halt (§10) |
+| `failed` | yes, cause `failed` | halt (section 10). No retry, no other provider |
+| `interrupted`, and a `<name>.brief.superseded-interrupted-*` already exists in its directory | yes, cause `interrupted` | halt (section 10) |
 | `interrupted` otherwise | no | if nothing in the round is halting: supersede it (cause `interrupted`) and launch that step again. If something is: leave it |
-| `not-started` (CLI brief, no `.cli/`, no output) | no | `start` it |
+| `not-started` (CLI brief, no `.cli/`, no output) | no | if nothing in the round is halting: `start` it. If something is: leave it |
 | `running` | no | wait |
 | `anomaly`, or an output or `.cli/` with no current brief and no unfinished supersede | — | halt with `error` naming it; supersede nothing |
 
@@ -326,13 +371,15 @@ the decider alone.
 
 Repeat until the job is done or halted:
 
-1. **Pick the task.** If one is `running`, continue it. Otherwise take the first `pending`
-   task (in plan order) whose `depends_on` are all `done`, and set it `running`, attempt 1,
-   round 1. If every task is `done`, the job is **done**: set `status: done`,
-   `current_task: null`, log it, tell the user and stop. If none can run but some task isn't
-   `done`, halt: with the rejected task's reason (`blocked` or `attempts-exhausted`, the
-   rejecting file in `halt.detail`), else `error` naming the stuck tasks; say which task to
-   reset or remove.
+1. **Pick the task.** First, if `000-plan` is `done` and `job.md` lists no other task, the
+   plan wasn't published: publish it (see *Publishing the plan*), keeping any `plan.md` or
+   `task.md` that already exists in the job. Then: if one is `running`, continue it.
+   Otherwise take the first `pending` task (in plan order) whose `depends_on` are all
+   `done`, and set it `running`, attempt 1, round 1. If every task is `done`, the job is
+   **done**: set `status: done`, `current_task: null`, log it, tell the user and stop. If
+   none can run but some task isn't `done`, halt: with the rejected task's reason
+   (`blocked` or `attempts-exhausted`, the rejecting file in `halt.detail`), else `error`
+   naming the stuck tasks; say which task to reset or remove.
 2. **Do the next step that is due** in the current round:
 
    | In the current round | Do |
@@ -422,14 +469,15 @@ superseded output and to `## Answers` in `task.md`. Use the wording in
 
 ## 10. Halting
 
-A job halts on: a rejected task; a halting run (§7); a `resolve` or pre-launch error; or a
-situation these rules and a decider can't resolve. Follow in this order:
+A job halts on: a rejected task; a halting run (section 7); a `resolve` or pre-launch
+error; or a situation these rules and a decider can't resolve. Follow in this order:
 
 1. **Wait** until no run of the round is running.
 2. **Classify** every current run of the round and list the halting ones. Pick one `<time>`.
 3. **Write `job.md`** (before any rename): `status: halted`, the `halt` fields, one log line
    naming every halting run.
-4. **Supersede** each halting run (§9) with that `<time>`. Nothing else is superseded.
+4. **Supersede** each halting run (section 9) with that `<time>`. Nothing else is
+   superseded.
 5. **Tell the user** the reason, `halt.detail` and what they can do. For a failure: which
    provider failed, the category, the message, the log path, and that they can change the
    setting and resume. Relay the questions of **every** `needs-human` run, each with its

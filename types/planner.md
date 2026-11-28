@@ -58,7 +58,8 @@ Then `work.md` (your brief's `output`).
   reviews), `launch` (work run), or a reviewer's `provider` or `launch`, only when the
   request or the task gives a reason, and say why in the plan. Don't turn off
   cross-provider review unasked, and don't set `launch: native` on a task with workspaces
-  unless the request asks (`harness:docs/spec.md` §7).
+  unless the request asks (on Codex it can't be used with a `git` workspace;
+  `harness:docs/spec.md` §7, §9.8).
 
 ## Don't
 

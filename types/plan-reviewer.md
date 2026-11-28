@@ -31,7 +31,8 @@ your review, deliver it (`write` or `return`) and use severities. Read
 6. **Workspace safety.** Tasks that change the same files without an ordering between
    them are critical.
 7. **Provider and launch fields** (`harness:docs/spec.md` §7.2-§7.6), in `plan.md` and
-   every task file. Any of these stops the job when the run is resolved, so it is critical:
+   every task file. Any of these is critical (all but the last stop the job when the run is
+   resolved):
    - `provider` other than `claude`, `codex` or `orchestrator` on a task (`other` and
      `same` are only for reviews); in a reviewer entry those or `other`, `same`.
    - `review_provider` other than `other`, `same`, `claude`, `codex`, or placed in a
@@ -46,7 +47,8 @@ your review, deliver it (`write` or `return`) and use severities. Read
    provider (it is silently ignored there; use a provider block); a `provider`, `launch` or
    `review_provider` the request and the task give no reason for, especially one that turns
    off cross-provider review or sets `launch: native` on a task with workspaces (on Codex
-   that needs the user to widen their sandbox).
+   that needs the user to widen their sandbox, and the job halts if a workspace is kind
+   `git`).
 
 Reject only if the plan's whole approach is wrong (`poor-attempt`), or the request can't
 be planned from what's available (`blocked`).
