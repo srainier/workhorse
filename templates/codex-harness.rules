@@ -1,0 +1,26 @@
+# Harness escalation rule for a Codex orchestrator (spec section 9.7, README "Codex").
+#
+# Install it yourself, outside any Codex session, as ~/.codex/rules/harness.rules, after
+# replacing the three placeholders with absolute paths (no trailing "/"):
+#
+#   <python3>    the real Python interpreter, not an xcrun shim (see the README)
+#   <harness>    the harness repo: harness_path in config.md
+#   <data root>  your data root, e.g. the folder that holds config.md
+#
+# It lets exactly two commands run OUTSIDE the sandbox without asking: the launcher's
+# start and run, with this data root and with PATH lookup switched off. Arguments after
+# the prefix (the briefs) also match; the launcher itself refuses a second data root and
+# any other option. Don't shorten a pattern, and add no other rule here. Never put this
+# file in a project's .codex/ directory.
+
+prefix_rule(
+    pattern = ["<python3>", "-I", "<harness>/bin/harness-run", "start", "--data-root", "<data root>", "--no-path-lookup"],
+    decision = "allow",
+    justification = "harness launcher: start CLI runs outside the sandbox",
+)
+
+prefix_rule(
+    pattern = ["<python3>", "-I", "<harness>/bin/harness-run", "run", "--data-root", "<data root>", "--no-path-lookup"],
+    decision = "allow",
+    justification = "harness launcher: run one CLI run outside the sandbox",
+)
