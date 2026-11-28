@@ -407,14 +407,15 @@ codex -a never exec --ignore-user-config \
   with a control; confirmed in one `exec` run]**
 - **REPL MCP tools in a sandboxed session.** With the real user config, a
   `workspace-write` session has `mcp__node_repl` (from `[mcp_servers.node_repl]`) and
-  `mcp__cua_repl` (computer-use plugin). Their Node `fs` writes followed the session
-  sandbox: inside the working directory they worked, and to an outside file and a
-  stand-in `config.md` they failed with `EPERM`. **[tested, one `exec` run each]** What
+  `mcp__cua_repl` (computer-use plugin). For the paths tried, their Node `fs` writes
+  followed the session sandbox: inside the working directory they worked, and to an
+  outside file and a stand-in `config.md` they failed with `EPERM`. **[tested, one `exec` run each]** What
   the computer-use tool can do by operating other apps' UI was not tested. Remove these
   tools from any session that must stay inside its sandbox.
-- With code mode (`functions.exec`), tool calls nested in a JavaScript cell may produce
-  no item events: in one run a shell call reported by the model left no
-  `command_execution` event. **[observed once]**
+- In one run the model reported a shell result, but the stream had no tool event at all.
+  Either calls nested in a code-mode (`functions.exec`) JavaScript cell emit no events, or
+  the model made no call. The stream can't tell which. Don't rely on tool events alone.
+  **[observed once]**
 
 ### Events (`exec --json`) **[tested]**
 

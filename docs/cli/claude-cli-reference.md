@@ -214,9 +214,10 @@ the run continues.
 - **The Edit and Write tools refuse every path under `.git`** as "a sensitive file",
   including `.git/info/...`, which no rule denies, and a worktree's `.git` file. With
   `--permission-prompts none` this needs approval and is denied automatically, even with
-  an `Edit(//<repo>/**)` allow rule. It was shown for `commondir`, `gitdir`,
-  `config.worktree`, `config`, `hooks/pre-commit` and `<wt>/.git` (Write on new files,
-  Edit after Read on existing ones) **[tested]**. So for the file tools the boundary
+  an `Edit(//<repo>/**)` allow rule. It was shown for `commondir` (new and existing),
+  `worktrees/<n>/commondir` and `gitdir`, `config.worktree`, `config`, `hooks/pre-commit`
+  and `<wt>/.git`. New files were tried with Write. Existing files were tried with Edit
+  after a Read, and for `commondir`/`gitdir` with Write after a Read too **[tested]**. So for the file tools the boundary
   under `.git` is this built-in rule. The Bash routes need the `denyWrite` entries below.
 - **Denying `hooks` and `config` is not enough** **[tested]**. With them in `denyWrite`,
   renaming them, renaming a file onto them, `git config`, and renaming `.git` or the common
