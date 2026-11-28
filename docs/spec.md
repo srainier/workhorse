@@ -759,6 +759,7 @@ no network: the Claude review sandbox denies it (tested); Codex `read-only` is e
 
 - **Codex:** `codex -a never exec -s read-only --ignore-user-config --ignore-rules
   --ephemeral --skip-git-repo-check --json -c features.apps=false -c features.hooks=false
+  -c 'web_search="disabled"' -c features.image_generation=false
   -C <run>/work -o <run>/private/response.md [-m <model>] [-c 'model_reasoning_effort="<e>"'] -` (prompt on
   stdin; `-a` goes before `exec`). Enforced by Seatbelt.
 - **Claude:** from `<run>/work`: `claude -p --output-format stream-json --verbose
@@ -835,6 +836,7 @@ JSON is built by code and passed inline (malformed JSON is taken as a file path)
 
 **Codex:** `codex -a never exec --ignore-user-config --ignore-rules --ephemeral
 --skip-git-repo-check --json -c features.apps=false -c features.hooks=false -c
+'web_search="disabled"' -c features.image_generation=false -c
 'default_permissions="harness"' -c
 'permissions.harness.filesystem={":minimal"="read","/"="read","<run>/work"="write",
 <each writable root>="write", <each protected path>="read"}' -C <run>/work -o
@@ -861,6 +863,13 @@ servers:
   runs; added in task 004, not probed separately). `work/` is never trusted, so planted
   project config and rules don't load; Codex still loads `AGENTS.md` and `.agents/skills`
   from the working directory, which is why `work/` starts empty.
+- Codex also gets `-c 'web_search="disabled"'` and `-c features.image_generation=false`.
+  Both tools are carried out by the model service, so the sandbox's network rules don't
+  apply to them: without these settings a real `exec` run with `--ignore-user-config` listed
+  `web__run` and `image_gen__imagegen` among its tools, and with them runs listed neither
+  (task 008; the models' own tool lists). Bundled skills, bundled plugin skills and the
+  built-in sub-agent (`collaboration.*`) tools still appear; what a sub-agent may do was
+  not tested.
 
 ### 9.5 Path swaps and the output file
 
@@ -1153,7 +1162,8 @@ writing the run's brief (§7.6, §8.2 step 1).
   scratchpad and background-task files, so the orchestrator reads results only from the
   data root. The Bash tool sources `~/.zshrc`. Built-in plugins and bundled skills load.
 - **Codex residuals:** commands run through `/bin/zsh -lc`. A rejected `apply_patch` or a
-  tool call that cannot start shows only on stderr.
+  tool call that cannot start shows only on stderr. Bundled skills, bundled plugin skills
+  and the sub-agent tools load (§9.4).
 - **Claude Code orchestrator sandbox:** Seatbelt sandboxes don't nest, so `harness-run
   start` must run outside a Claude Code Bash sandbox (untested; see the README).
 

@@ -396,7 +396,15 @@ codex -a never exec --ignore-user-config \
   google_calendar, sites, …), bundled skills (`imagegen`, `openai-docs`, `skill-creator`,
   `skill-installer`) or bundled plugin skills. **[tested]** `-c features.apps=false`
   removes the connectors from the session. **[tested offline with `codex debug
-  prompt-input`; not tried in `exec`]**
+  prompt-input`; in `exec` runs with the flag the model listed no `mcp__codex_apps__*`
+  tool]**
+- It does not turn off the web search or image generation tools either: an `exec` run with
+  `--ignore-user-config` listed `web__run` and `image_gen__imagegen`. With
+  `-c 'web_search="disabled"' -c features.image_generation=false` runs listed neither.
+  Both are carried out by the model service, outside the shell sandbox's network rules.
+  **[tested, from the models' own tool lists]** `codex debug prompt-input` with an empty
+  `CODEX_HOME` showed neither tool even without the settings, so it can't check this.
+  `collaboration.*` (sub-agent) tools stay listed.
 - `codex debug prompt-input [-c ...] PROMPT` renders the session context the model would
   see, with no model call. It is useful for checking what loads. It has no `-s` option.
 - **`--disable apps`** (the same as `-c features.apps=false`) removes the app connectors,

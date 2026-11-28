@@ -53,6 +53,9 @@ GLOB_CHARACTERS = "*?[]{}"
 CODEX_ISOLATION = (
     "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check",
     "--json", "-c", "features.apps=false", "-c", "features.hooks=false",
+    # Web search and image generation are the model service's tools: the shell sandbox's
+    # network rules don't apply to them.
+    "-c", 'web_search="disabled"', "-c", "features.image_generation=false",
 )
 
 RunPlan = namedtuple(
