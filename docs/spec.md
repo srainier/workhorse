@@ -547,7 +547,7 @@ modules in `lib/harness_run/`). Both orchestrators use it. Subcommands:
 | `run --data-root <path> [--no-path-lookup] <brief>` | The same supervision in the foreground, for a runtime that kills detached processes. | outside, through the user's rule |
 | `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed or interrupted and none running; 2: any still running. Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
-| `check-sandbox [--writable <path>]...` | Fails, naming the path, if the launcher, its libraries, `config.md` or the Codex rules and config can be opened for writing, or a new file can be made in the harness repo, the data root top level or `~/.codex/rules`; or if a `--writable` path is not writable. Changes nothing. | in its sandbox, at every session start |
+| `check-sandbox [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable. Changes nothing. | in its sandbox, at every session start |
 | `init [--data-root <path>]` | Creates a data root (§3) including `config.md` and `projects/AGENTS.md`; never overwrites. | run by the user in an ordinary terminal |
 
 For `start` and `run`, `--data-root` must come right after the subcommand, exactly once; a
@@ -761,13 +761,13 @@ the sandboxed session can set may decide what they trust:
   without fallback); if unset or `null`, a `PATH` lookup using only absolute entries outside
   temporary directories and the data root, unless `--no-path-lookup` is given. A CLI
   executable inside the data root's `projects/`, a temporary directory or a writable root of
-  the run is refused.
+  the run is refused. The CLI path itself may hold any characters (it is only `argv[0]`).
 - **Environment** for the CLI is built from an allow-list: `PATH` (filtered as above),
   `HOME` (from the password database), `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`,
   `TERM`, and `TMPDIR` set to the system's per-user temp directory (this exact list is
   untested; the launcher may add a variable a CLI needs to run, such as `SHELL`, but never
-  one that selects configuration, credentials or a data root). Nothing else is inherited, in particular not `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `HARNESS_HOME` or API
-  keys. A user who needs one configures a wrapper script in `clis`.
+  one that selects configuration, credentials or a data root). Nothing else is inherited, in particular not `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `HARNESS_HOME`,
+  `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS` or API keys. A user who needs one configures a wrapper script in `clis`.
 - **Brief values** go into a command only after validation (provider, model, effort and
   paths); no brief text is ever an argument.
 
@@ -779,7 +779,25 @@ exceptions inside the data root are the run's own job files and its own `work/` 
 `private/`, another run's directories or a parent of these. Workspaces and git directories
 are also refused if they are or lie inside a hidden directory directly under home,
 `~/Library` or a temporary directory, or contain a CLI executable the launcher would run or
-a `PATH` directory searched before it. A git directory inside the launcher's repo, or equal
+a `PATH` directory searched before it. What a CLI depends on counts, for both providers' CLIs,
+not just the configured path: every symlink met while resolving it (a root may not contain
+one), the interpreter a `#!` script names (`/usr/bin/env <name>` looked up in the CLI's
+`PATH`) and the **install tree** of the program and of that interpreter, which a workspace
+or git directory may not overlap. The install tree is the outermost enclosing `*.app`
+bundle, else the parent of a `bin/` directory, else the program's own directory; one that is
+or contains home falls back to the program's directory (so `~/bin/claude` protects `~/bin`).
+This covers wrapper scripts such as the Codex app's `bin/codex`, which runs
+`../CodexCLI.app/Contents/MacOS/codex`; a wrapper that runs something outside its install
+tree by other means is not followed, so `clis` should name the program itself or a wrapper
+kept beside it. Every root is also refused if it contains `config.md`, a link on the way to
+it or its target (`config.md` may be a link into a dotfiles repo). A **workspace** is
+refused if it is or lies inside a directory named `.git` or one that looks like a git
+directory (`HEAD`, `objects/` and `refs/`: a bare repo); name the working tree as a kind
+`git` workspace instead. Workspaces whose grants coincide (two worktrees of one repo share
+`<common>/objects`; two sqlite files share a directory) are granted once; a path granted for
+one workspace and protected for another is refused. Paths that go into a command (data root,
+workspaces, git directories, job paths) may hold only letters, digits and `_ . @ + -` in
+each part. A git directory inside the launcher's repo, or equal
 to its git directory, is refused: there is no exemption. So a linked worktree of the running
 harness checkout cannot be a CLI work run's workspace (its common git directory holds that
 checkout's hooks and config); developing the harness with the harness needs a separate
@@ -849,6 +867,21 @@ before writing the run's brief (§7.6, §8.2 step 1).
   pack-refs`, some fetches) are expected to fail (untested), and git may print a
   `packed-refs.lock` error on a commit that still succeeds. Neither means the sandbox is
   broken.
+- **Nested repositories.** For `folder`, `sqlite` and `other` workspaces the launcher
+  checks only the root (a `<root>/.git` must be kind `git`; a root inside a git directory is
+  refused). A repo nested deeper (`<root>/sub/.git`), a submodule's git directory, or one
+  the run creates itself stays writable with its hooks and config, so git run there later
+  outside a sandbox may run planted code. A scan before the run could not close this (the
+  run can `git init` one), so treat such directories like any other the run wrote.
+- **xcrun shims.** `/usr/bin/python3` and `/usr/bin/git` are `xcrun` shims. An inherited
+  `DEVELOPER_DIR` makes them run `<DEVELOPER_DIR>/usr/bin/xcrun` instead of the real tool
+  (tested in task 004, `output/evidence/xcrun/`), before any Python code or `-I` applies.
+  The CLI's environment never carries `DEVELOPER_DIR`, `SDKROOT` or `TOOLCHAINS` (§9.6). The
+  launcher's own `#!/usr/bin/python3` would follow one inherited by an escalated `start`;
+  whether environment carries into escalated commands is untested (CLI probe §10), and so
+  is whether the shims trust a planted `xcrun_db` cache in the per-user temp directory,
+  which a sandboxed Codex orchestrator can write. Tasks 005 and 007 must settle both, for
+  example with a launcher interpreter that is not a shim.
 - **Git hooks and config.** Work runs need write access to git directories to commit. The
   protected files (§9.3) close every redirect route tested, but the rest of `.git` stays
   writable (submodules' `.git/modules`, `info/`, objects, refs, worktrees the run adds
