@@ -305,6 +305,8 @@ the decider alone.
      - Claude Code: spawn a fresh general-purpose subagent (never a fork of your session),
        passing `model` and `effort` only when they are not `default`. If you can run it in
        the background, do, so you can keep relaying CLI progress.
+       If it is refused a workspace read or a command, don't suggest permission rules that
+       let it run `git` (such rules also let it write files); suggest `launch: cli`.
      - Codex: spawn a fresh subagent of the default agent type with the prompt, giving it
        none of your conversation history and requesting no model or effort. If you can
        carry on while it runs, do.

@@ -157,8 +157,12 @@ in types, tasks and reviewer entries. Details and precedence: `docs/spec.md` §7
 
 ## Orchestrating from Claude Code
 
-**Untested:** the settings and flags in this section follow Claude Code's documentation but
-have not been tried with an orchestrator session.
+**Status** (Claude Code 2.1.332): tried **headless only** (`claude -p --output-format
+stream-json --verbose` plus the flags below) with these settings: a new job, a halt on a CLI
+failure, a resume in a new session, and a round with a CLI and a native review in parallel.
+That resume also had the optional workspace `Read` rule (see the notes).
+**Untested:** an interactive session, the Bash sandbox settings, and whether the `deny`
+rules hold.
 
 Save this as `/Users/you/.harness/claude-orchestrator.json` (outside `projects/`). In `Read`
 and `Edit` rules, `//` starts an absolute path.
@@ -233,7 +237,8 @@ Notes:
   native run). That does not allow `git`. **Don't** add rules such as
   `Bash(git -C /Users/you/project diff *)`: they also allow `git diff --output=<file>`,
   which writes files outside the workspace (tested). For a review that must see the diff
-  without asking you, set `launch: cli`.
+  without asking you, set `launch: cli`. Headless, with the `Read` rule, a native review
+  could read the files but not run `git`, and said so in its review.
 - **Bash sandbox on** (`/sandbox`, or `sandbox.enabled`): **untested; treat it as
   unsupported.** Seatbelt sandboxes don't nest, so a CLI run launched from inside it is
   likely to fail. If you try, add this key beside `permissions`, so that `start` and `run`
@@ -443,6 +448,9 @@ each running run's latest activity. To look yourself, give brief paths:
 Each CLI run keeps its exact command, prompt, event log (`events.jsonl`), stderr and
 `status.json` in `<name>.cli/` beside its brief. Activity is for display only. You can't type
 into a running CLI run.
+
+A sleeping Mac pauses runs and the orchestrator alike. For an unattended job, keep it awake,
+for example with `caffeinate -i` in another terminal.
 
 ## Halts and resuming
 
