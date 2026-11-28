@@ -9,7 +9,9 @@ tasks:
       - name: review
         type: reviewer
         focus: General correctness and quality against the task's goal
-    # model, effort, max_rounds: optional overrides
+    # Optional overrides; must match the task file:
+    # model, effort, claude, codex, max_rounds
+    # provider, launch (work run only), review_provider
   - id: 002-example
     title: Short title
     type: worker
@@ -21,6 +23,7 @@ tasks:
       - name: security
         type: reviewer
         focus: Security of the changes
+        # provider, launch, model, effort, claude, codex: optional, per reviewer
 ---
 
 # Plan: <job title>

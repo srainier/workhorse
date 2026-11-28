@@ -1,8 +1,13 @@
 ---
 name: example-type
 description: One line on what this type of run does. The planner reads this to choose types.
-model: sonnet                    # alias; set by a person when defining the type
+model: sonnet                    # flat model; set by a person when defining the type
 effort: default
+# Optional:
+# provider: claude               # claude | codex | orchestrator; for review types also other | same
+# launch: auto                   # auto | native | cli
+# claude: {model: opus, effort: high}        # used when the run is on Claude
+# codex: {model: default, effort: high}      # used when the run is on Codex
 ---
 
 # Example type
