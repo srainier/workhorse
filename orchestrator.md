@@ -128,6 +128,11 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
 Exit 3 means nothing was done (bad command line or internal error): halt with `error` and
 the message.
 
+**`run`** returns only when the run has ended: it prints the same outcome line, then that
+brief's report block (below). Act on the outcome line as above and on the `state` as in §7.
+Exit 0: succeeded; 1: not succeeded; 2: `exists` and still running elsewhere (`wait` for
+it); 3: nothing done, as for `start`.
+
 **`wait` and `status`** print one block per brief: `run`, `state`, `provider`, `activity`,
 `category`, `message`, `log`.
 
