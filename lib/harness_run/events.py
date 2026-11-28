@@ -98,7 +98,7 @@ class Stream:
         """One line (bytes, without its newline). Never raises."""
         try:
             event = json.loads(line.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except Exception:  # not JSON, not UTF-8, or nested too deeply (RecursionError)
             self.ignored += 1
             return
         if not isinstance(event, dict) or not isinstance(event.get("type"), str):

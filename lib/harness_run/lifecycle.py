@@ -149,9 +149,27 @@ def _start_one(args, brief, data_root, foreground, environ):
             raise
         except HarnessError as error:
             return _record_refusal(dir_fd, name, brief, events.REFUSED, str(error))
+        try:
+            check_same_directory(dir_fd, os.path.dirname(plan.output_path))
+        except LaunchRefusal as error:
+            return _record_refusal(dir_fd, name, brief, error.category, str(error))
         return _launch(dir_fd, name, kind, brief, plan, foreground)
     finally:
         os.close(dir_fd)
+
+
+def check_same_directory(dir_fd, path):
+    """The directory held since the brief was first opened is still the one at `path`,
+    which `launch.prepare` checked by path: nothing was swapped in between."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        st = None
+    held = os.fstat(dir_fd)
+    if st is None or not stat.S_ISDIR(st.st_mode) or \
+            (st.st_dev, st.st_ino) != (held.st_dev, held.st_ino):
+        raise LaunchRefusal("the brief's directory %s was replaced while it was being "
+                            "checked" % show_path(path))
 
 
 def _reason(error):
@@ -214,8 +232,9 @@ def _launch(dir_fd, name, kind, brief, plan, foreground):
             category = events.REFUSED
         if not isinstance(error, HarnessError):
             category = events.LAUNCH_ERROR
-        message = "%s: %s" % ("refused" if category != events.LAUNCH_ERROR else
-                              "could not prepare the run", _reason(error))
+        message = _reason(error)
+        if category == events.LAUNCH_ERROR:
+            message = "could not prepare the run: %s" % message
         supervisor.fail_early(category, message)
         supervisor.close()
         outcome = REFUSED if category in (events.REFUSED, events.MISSING_BINARY) else START_FAILED
@@ -230,8 +249,16 @@ def _launch(dir_fd, name, kind, brief, plan, foreground):
 def _detach(brief, supervisor):
     """Fork the supervisor into a new session, with stdin, stdout and stderr on
     /dev/null (so the calling shell sees `start` end), and wait for it to start the CLI."""
-    read_end, write_end = os.pipe()
-    pid = os.fork()
+    try:
+        read_end, write_end = os.pipe()
+    except OSError as error:
+        return _not_forked(brief, supervisor, error)
+    try:
+        pid = os.fork()
+    except OSError as error:
+        os.close(read_end)
+        os.close(write_end)
+        return _not_forked(brief, supervisor, error)
     if pid == 0:  # pragma: no cover - runs in the child
         code = 1
         try:
@@ -271,6 +298,13 @@ def _detach(brief, supervisor):
                        "started the CLI")
     finally:
         supervisor.close()
+
+
+def _not_forked(brief, supervisor, error):
+    message = "cannot start the supervisor: %s" % _reason(error)
+    supervisor.fail_early(events.LAUNCH_ERROR, message)
+    supervisor.close()
+    return Outcome(brief, START_FAILED, "launch-error: " + message)
 
 
 def _read_reply(fd, timeout):
@@ -379,6 +413,7 @@ class Supervisor:
         commands.create_run_directories(plan)
         self.private_fd = fsafe.open_beneath(plan.data_root, ["runtime", plan.run_id, "private"])
         commands.final_check(plan)
+        check_same_directory(self.dir_fd, os.path.dirname(plan.output_path))
 
     def write_status(self):
         fsafe.replace_atomically(self.cli_fd, STATUS, _json(self.status))
@@ -559,7 +594,10 @@ class Supervisor:
             self.log_capped = True
 
     def _event(self, line):
-        self.stream.feed(line)
+        try:
+            self.stream.feed(line)
+        except Exception:  # whatever one line does, reading and logging go on
+            self.stream.ignored += 1
 
     def _keep_activity(self):
         """Write the latest activity to status.json at most every ACTIVITY_INTERVAL
@@ -775,7 +813,7 @@ def _read_status(cli_fd):
         return None
     try:
         value = json.loads(data.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except Exception:  # written by the launcher, but the orchestrator can replace it
         return None
     return value if isinstance(value, dict) else None
 

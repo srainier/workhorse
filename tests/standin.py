@@ -115,6 +115,15 @@ def run_step(step, values, argv, prompt):
                 handle.write(str(os.getpid()))
             time.sleep(seconds)
             os._exit(0)
+    elif action == "daemon":  # leaves the process group: a new session, still holding the lock
+        seconds, pidfile = arg
+        if os.fork() == 0:
+            os.setsid()
+            with open(pidfile, "w") as handle:
+                handle.write(str(os.getpid()))
+            os.close(1)
+            time.sleep(seconds)
+            os._exit(0)
     elif action == "ignore":
         for name in arg:
             signal.signal(getattr(signal, name), signal.SIG_IGN)

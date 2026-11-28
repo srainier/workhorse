@@ -238,3 +238,45 @@ class InProcess(S.LifecycleCase):
         os.chmod(odd, 0o755)
         _, report = self.start_with(lambda p: [odd] + p.argv[1:])
         self.assertEqual((report.state, report.category), ("failed", "launch-error"))
+
+    def test_fork_failure_is_launch_error(self):
+        from harness_run import anchors
+        brief = self.brief("work", "claude")
+        real = lifecycle.os.fork
+
+        def no_fork():
+            raise OSError(35, "Resource temporarily unavailable")
+        lifecycle.os.fork = no_fork
+        try:
+            args = anchors.parse_launch_args("start", ["--data-root", self.root,
+                                                       "--no-path-lookup", brief])
+            outcome = lifecycle.start_briefs(args)[0]
+        finally:
+            lifecycle.os.fork = real
+        self.assertEqual(outcome.outcome, "failed")
+        self.assertIn("launch-error", outcome.message)
+        report = lifecycle.report(brief)
+        self.assertEqual((report.state, report.category), ("failed", "launch-error"))
+
+    def test_round_directory_swapped_during_the_checks(self):
+        from harness_run import anchors, launch
+        real = launch.prepare
+        brief = self.brief("review", "claude")
+        reviews = os.path.join(self.round_dir(), "reviews")
+        moved = os.path.join(self.base, "moved-reviews")
+
+        def prepare(*args, **kwargs):
+            plan = real(*args, **kwargs)
+            os.rename(reviews, moved)
+            os.mkdir(reviews)
+            return plan
+        self.addCleanup(setattr, lifecycle.launch, "prepare", real)
+        lifecycle.launch.prepare = prepare
+        args = anchors.parse_launch_args("run", ["--data-root", self.root, "--no-path-lookup",
+                                                 brief])
+        outcome = lifecycle.start_briefs(args, foreground=True)[0]
+        self.assertEqual(outcome.outcome, "refused")
+        self.assertIn("was replaced while it was being checked", outcome.message)
+        self.assertEqual(os.listdir(reviews), [])           # nothing in the new directory
+        self.assertEqual(sorted(os.listdir(moved)), ["review.brief.md", "review.cli"])
+        self.assertEqual(os.listdir(os.path.join(moved, "review.cli")), ["status.json"])

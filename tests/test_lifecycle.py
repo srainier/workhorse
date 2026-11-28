@@ -161,6 +161,11 @@ class Failures(S.LifecycleCase):
         self.assertRegex(renamed[0], r"^work\.incomplete-\d{8}-\d{6}\.md$")
         self.assertIn(renamed[0], found["message"])
 
+    def test_codex_captured_run_without_any_response(self):
+        found = self.outcome(x_start() + [x_done()], kind="review", provider="codex")
+        self.assertEqual(found["category"], "invalid-output")
+        self.assertIn("no final response", found["message"])
+
     def test_codex_no_final_result_event(self):
         found = self.outcome(x_start() + [{"write": ["{output}", WORK_OK]}], provider="codex")
         self.assertEqual(found["category"], "crash")
@@ -557,6 +562,19 @@ class Progress(S.LifecycleCase):
         size = os.path.getsize(os.path.join(self.paths()["cli"], "events.jsonl"))
         self.assertGreater(size, 9 * 1024 * 1024)
 
+    def test_deeply_nested_events_are_ignored(self):
+        deep = "[" * 100000 + "]" * 100000
+        self.scenario({"*": [c_init(), {"raw": deep + "\n"},
+                             {"raw": '{"type":"assistant","message":{"content":[{"type":'
+                                     '"tool_use","name":"Bash","input":' + "{\"a\":" * 5000 +
+                                     "1" + "}" * 5000 + "}]}}\n"},
+                             c_tool("Bash", command="after")] + S.claude_success()[2:]})
+        brief = self.brief("work", "claude")
+        self.run_fg(brief)
+        code, found, _ = self.status(brief)
+        self.assertEqual((code, found[0]["state"]), (0, "succeeded"), found)
+        self.assertGreaterEqual(self.status_json()["ignored_lines"], 2)
+
     def test_an_oversized_result_fails(self):
         huge = "---\nstatus: complete\nverdict: approve\n---\n" + "y" * (9 * 1024 * 1024)
         self.scenario({"*": [c_init(), c_result(huge)]})
@@ -642,6 +660,20 @@ class Lifetimes(S.LifecycleCase):
             child = int(handle.read())
         self.until(lambda: not S.alive(child), timeout=5, message="the child is stopped")
         self.assertEqual(self.status(brief)[1][0]["state"], "succeeded")
+
+    def test_a_final_state_wins_over_a_lock_held_by_a_leftover(self):
+        # A process that left the CLI's process group keeps its hold on the lock; the
+        # recorded final state still decides.
+        self.scenario({"*": [{"daemon": [30, self.sig("daemon.pid")]},
+                             {"wait_for": self.sig("daemon.pid")}] + S.claude_success()})
+        brief = self.brief("work", "claude")
+        self.run_fg(brief)
+        with open(self.sig("daemon.pid")) as handle:
+            daemon = int(handle.read())
+        self.assertTrue(S.alive(daemon))
+        code, found, _ = self.status(brief)
+        self.assertEqual((code, found[0]["state"]), (0, "succeeded"))
+        os.kill(daemon, signal.SIGKILL)
 
     def test_parallel_runs(self):
         steps = [c_init(), {"touch": self.sig("{name}.running")},
