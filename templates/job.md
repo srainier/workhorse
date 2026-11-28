@@ -17,7 +17,7 @@ halt: null
 #   provider: codex        # failures only (CLI, or a native invalid output): the provider that failed
 #   category: usage-limit  # failures only: missing-binary | not-logged-in | usage-limit | bad-request | refused | invalid-output | launch-error | crash
 #   log: tasks/003-write-migrations/attempts/01/rounds/02/reviews/security.cli.superseded-failed-20261125-161205/events.jsonl
-#                          # CLI failures only; null for a refusal or a native run
+#                          # failures only: CLI events.jsonl; null for a refusal or a native run
 tasks:
   - id: 000-plan
     status: running        # pending | running | done | rejected (a person sets pending to reset a task)

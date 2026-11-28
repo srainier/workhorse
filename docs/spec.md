@@ -149,7 +149,9 @@ Each CLI run has a directory beside its brief, named after the output file witho
 | `status.json` | State and result, written atomically (§11.1) |
 | `lock` | Held by the supervisor while it or its CLI process lives |
 
-Native runs have no `.cli/` directory.
+A `.cli/` that `start` created for a refused brief holds only `status.json` (§8.1); the
+missing files are expected there, not a sign of corruption. Native runs have no `.cli/`
+directory.
 
 ## 4. Names and IDs
 
@@ -598,7 +600,8 @@ together (all of the round's reviewers, or those being rerun), or the decision a
 
 A brief that was written but whose run never started is handled from files: a CLI brief
 refused by `start` has a `.cli/` with `state: failed` and is superseded with cause `failed`,
-never `interrupted`. A CLI brief with no `.cli/` is `not-started` and is started. A native
+never `interrupted`. A CLI brief with no `.cli/` and no output file is `not-started` and is
+started. A native
 brief has no such marker: if the session dies between writing it and spawning the run, it
 reads as `interrupted` on resume and counts toward the one-rerun limit (§11.3). That is the
 one case where a run that never started counts as an interruption.
@@ -817,7 +820,7 @@ A user who sets `launch: native` for Codex work runs with workspaces adds each w
 a writable directory on the orchestrator's start command (only directories that pass the
 refused-roots rules, §9.6). This widens the orchestrator itself: it, and every native run,
 can then write those workspaces. The orchestrator runs `check-sandbox --writable` for each
-before launching (§7.6).
+before writing the run's brief (§7.6, §8.2 step 1).
 
 ### 9.9 Limits
 
@@ -913,7 +916,7 @@ apply) has an empty `halt.superseded`.
 | `halt.detail` | a citation: the selected run's superseded output path; for a CLI failure its superseded `status.json`; for a run with neither (an interrupted native run) its superseded brief; for a halt with no run, the message |
 | `halt.provider` | failures only (CLI, or a native invalid output): the selected run's provider |
 | `halt.category` | failures only: the failure category (§10.2); a native invalid output is `invalid-output` |
-| `halt.log` | CLI failures only: the superseded `events.jsonl` path; `null` for a refusal or a native run |
+| `halt.log` | failures only: for a CLI run, the superseded `events.jsonl` path; `null` for a refusal or a native run |
 | `halt.superseded` | the superseded brief paths of every halting run, in the order below; empty if none |
 
 **Which run fills `halt`.** Order the halting runs: failed runs first, then runs that
