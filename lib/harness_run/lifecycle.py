@@ -51,7 +51,7 @@ STARTED, EXISTS, REFUSED, START_FAILED = "started", "exists", "refused", "failed
 MAX_STATUS_BYTES = 1024 * 1024
 MAX_LOG_BYTES = 1024 * 1024 * 1024    # events.jsonl stops growing here; reading goes on
 MAX_STDERR_TAIL = 64 * 1024
-ACTIVITY_INTERVAL = 1.0               # seconds between activity writes
+ACTIVITY_INTERVAL = 0.5               # seconds between activity writes
 CONFIRM_TIMEOUT = 30.0                # seconds `start` waits for the supervisor
 GROUP_GRACE = 2.0                     # seconds between SIGTERM and SIGKILL to the group
 READER_GRACE = 5.0                    # seconds to wait for stdout to close after that
@@ -336,7 +336,7 @@ class Supervisor:
         self.log_capped = False
         self.final = False
         self.mutex = threading.Lock()
-        self.last_activity_write = 0.0
+        self.done = threading.Event()
         self.signalled = None
         self.saved_signals = {}
 
@@ -507,9 +507,14 @@ class Supervisor:
     def _follow(self):
         reader = threading.Thread(target=self._read_stdout, daemon=True)
         reader.start()
-        self.process.wait()
-        self._kill_group()
-        reader.join(READER_GRACE)
+        keeper = threading.Thread(target=self._keep_activity, daemon=True)
+        keeper.start()
+        try:
+            self.process.wait()
+            self._kill_group()
+            reader.join(READER_GRACE)
+        finally:
+            self.done.set()
 
     def _read_stdout(self):
         fd = self.process.stdout.fileno()
@@ -554,20 +559,24 @@ class Supervisor:
             self.log_capped = True
 
     def _event(self, line):
-        before = self.stream.activity
         self.stream.feed(line)
-        if self.stream.activity is not before and self.stream.activity is not None:
-            now = time.monotonic()
-            if now - self.last_activity_write >= ACTIVITY_INTERVAL:
-                self._write_activity()
 
-    def _write_activity(self):
+    def _keep_activity(self):
+        """Write the latest activity to status.json at most every ACTIVITY_INTERVAL
+        seconds, until the final status is written."""
+        written = None
+        while not self.done.wait(ACTIVITY_INTERVAL):
+            activity = self.stream.activity
+            if activity is not None and activity != written:
+                self._write_activity(activity)
+                written = activity
+
+    def _write_activity(self, activity):
         with self.mutex:
             if self.final:
                 return
-            when, summary = self.stream.activity
+            when, summary = activity
             self.status["activity"] = {"time": when, "summary": summary}
-            self.last_activity_write = time.monotonic()
             self._write_status_quietly()
 
     def _write_status_quietly(self):

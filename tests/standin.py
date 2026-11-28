@@ -35,6 +35,19 @@ def main(scenario_path, argv):
     return 0
 
 
+def fds():
+    import fcntl
+    found = {}
+    for name in sorted(os.listdir("/dev/fd"), key=int):
+        fd = int(name)
+        try:
+            path = fcntl.fcntl(fd, 50, b"\0" * 1024).split(b"\0", 1)[0].decode()  # F_GETPATH
+        except OSError:
+            path = "?"
+        found[fd] = path
+    return found
+
+
 def fill(value, values):
     if isinstance(value, str):
         for key, text in values.items():
@@ -81,7 +94,9 @@ def run_step(step, values, argv, prompt):
         with open(arg, "w") as handle:
             json.dump({"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ),
                        "prompt": prompt, "pid": os.getpid(), "pgid": os.getpgrp(),
-                       "fds": sorted(int(n) for n in os.listdir("/dev/fd"))}, handle)
+                       "fds": fds()}, handle)
+    elif action == "mkdir":
+        os.mkdir(arg)
     elif action == "symlink":
         target, link = arg
         if os.path.lexists(link):

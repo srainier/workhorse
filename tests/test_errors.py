@@ -398,7 +398,7 @@ class CommandLineTest(support.RootCase):
         cases = [
             ([], "required"),
             (["nonsense"], "invalid choice"),
-            (["start", "x"], "invalid choice"),
+            (["begin", "x"], "invalid choice"),
             (["resolve"], "required"),
             (self.args(**{"--kind": "plan"}), "invalid choice"),
             (self.args(**{"--orchestrator": "x\ny"}), "invalid choice"),
