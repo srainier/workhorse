@@ -46,6 +46,9 @@ HOME_DENIED = (
     ".bash_login", ".bashrc", ".profile", ".gitconfig", ".config", ".ssh", ".local",
 )
 DATA_ROOT_DENIED = ("config.md", "context", "types", "projects", "claude-orchestrator.json")
+# Denied in the data root's projects/, where a Codex orchestrator starts. A work run's
+# denies leave projects/ itself out, so these are named too.
+PROJECTS_DENIED = (".git", ".codex")
 GLOB_CHARACTERS = "*?[]{}"
 CODEX_ISOLATION = (
     "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check",
@@ -213,18 +216,29 @@ def claude_deny_writes(protected, data_root, private_dir, writable):
     section 9.2). A deny beats every grant, including the one Claude adds for its temp
     directory should that be redirected, so these stay closed then. A path that is,
     contains or lies inside one of the run's own `writable` roots is left out: denying it
-    would take away that grant."""
+    would take away that grant. The paths of `_never_writable` are never left out: if one
+    overlaps a writable root, the run is refused."""
     candidates = list(protected.launcher) + list(protected.config_paths)
     candidates += [protected.claude_dir, protected.codex_dir, protected.library]
     candidates += [os.path.join(protected.home, name) for name in HOME_DENIED]
     candidates += [os.path.join(data_root, name) for name in DATA_ROOT_DENIED]
     candidates.append(private_dir)
     candidates += list(protected.cli_paths) + list(protected.cli_trees)
+    required = _never_writable(protected.home, data_root, os.path.dirname(private_dir))
     denied = []
-    for candidate in candidates:
+    for candidate, must in [(c, False) for c in candidates] + [(c, True) for c in required]:
         for path in (candidate, os.path.realpath(candidate)):
-            if path in denied or any(overlaps(path, root) for root in writable):
+            if path in denied:
                 continue
+            taken = [root for root in writable if overlaps(path, root)]
+            if taken:
+                if not must:
+                    continue
+                raise LaunchRefusal(
+                    "%s must be closed to a Claude run but overlaps its writable root %s; "
+                    "move the workspace or the data root"
+                    % (show_path(path), show_path(taken[0]))
+                )
             if any(char in path for char in GLOB_CHARACTERS):
                 raise LaunchRefusal(
                     "%s has a character (one of %s) that Claude reads as a pattern, so it "
@@ -233,6 +247,24 @@ def claude_deny_writes(protected, data_root, private_dir, writable):
                 )
             denied.append(path)
     return denied
+
+
+def _never_writable(home, data_root, run_dir):
+    """What would make a later CLI run's directory, or the orchestrator's, part of a git
+    work tree: `.git` in the run's directory and every directory above it (as written and
+    `realpath`-ed) and in home. With it, `.git` and `.codex` in the data root's projects/.
+    `work/`, the run's own writable directory, lies below all of these."""
+    paths = []
+    for current in (run_dir, os.path.realpath(run_dir)):
+        while True:
+            paths.append(os.path.join(current, ".git"))
+            above = os.path.dirname(current)
+            if above == current:
+                break
+            current = above
+    paths.append(os.path.join(home, ".git"))
+    paths += [os.path.join(data_root, "projects", name) for name in PROJECTS_DENIED]
+    return paths
 
 
 def claude_settings(grants, protected_paths, work, deny):
