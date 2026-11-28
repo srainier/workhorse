@@ -132,6 +132,12 @@ class WorkspaceRoots(L.ScratchCase):
         self.add_workspace("ws", self.git_repo(), "folder")
         self.assertRefusedWith("set its kind to git", self.work("ws"))
 
+    def test_file_at_a_repo_root(self):
+        repo = self.git_repo()
+        db = self.write(os.path.join(repo, "app.sqlite"), "")
+        self.add_workspace("db", db, "sqlite")
+        self.assertRefusedWith("move the file out of the repo's root", self.work("db"))
+
     def test_missing_workspace_and_unknown_name(self):
         self.add_workspace("gone", os.path.join(self.base, "gone"), "folder")
         self.assertRefusedWith("does not exist", self.work("gone"))
@@ -213,7 +219,25 @@ class WorkspaceRoots(L.ScratchCase):
         self.assertRefusedWith("absolute", self.work("x"))
         self.workspaces = []
         self.add_workspace("x", "/a/../b", "folder")
-        self.assertRefusedWith("", self.work("x"))
+        self.assertRefusedWith("(/a/../b): does not exist", self.work("x"))
+        # An existing path with .. is resolved first; the grant is the real directory.
+        for name in ("a", "b"):
+            os.makedirs(os.path.join(self.base, name), exist_ok=True)
+        self.workspaces = []
+        self.add_workspace("x", self.base + "/a/../b", "folder")
+        plan = self.prepare(self.work("x"))
+        self.assertIn((self.base + "/b", roots.WORKSPACE), plan.grants)
+
+    def test_protected_path_injection(self):
+        """A worktree entry whose name has a space: only its protected paths carry it."""
+        ws = self.add_workspace("ws", self.git_repo())
+        brief = self.work("ws")
+        # Made just before prepare: git's background maintenance may prune a hand-made entry.
+        entry = os.path.join(ws, ".git", "worktrees", "a b")
+        os.makedirs(entry)
+        self.assertRefusedWith("protected path %s/commondir: has characters" % entry, brief)
+        os.rmdir(entry)
+        self.prepare(brief)
 
     def granted(self, plan):
         paths = [p for p, _ in plan.grants]

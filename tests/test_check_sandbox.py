@@ -22,7 +22,8 @@ class PureCheck(unittest.TestCase):
         self.codex = os.path.join(self.home, ".codex")
         for path in ("repo/bin/harness-run", "repo/lib/harness_run/a.py",
                      "repo/lib/harness_run/sub/b.py", "data/config.md",
-                     "home/.codex/config.toml", "home/.codex/rules/default.rules"):
+                     "home/.codex/config.toml", "home/.codex/hooks.json", "home/.codex/AGENTS.md",
+                     "home/.codex/rules/default.rules"):
             full = os.path.join(self.tmp, path)
             os.makedirs(os.path.dirname(full), exist_ok=True)
             with open(full, "w") as handle:
@@ -68,7 +69,8 @@ class PureCheck(unittest.TestCase):
 
     def test_each_writable_file_is_named(self):
         for rel in ("repo/bin/harness-run", "repo/lib/harness_run/sub/b.py", "data/config.md",
-                    "home/.codex/config.toml", "home/.codex/rules/default.rules"):
+                    "home/.codex/config.toml", "home/.codex/hooks.json",
+                    "home/.codex/AGENTS.md", "home/.codex/rules/default.rules"):
             path = os.path.join(self.tmp, rel)
             with self.subTest(path=rel):
                 os.chmod(path, 0o644)
@@ -78,6 +80,24 @@ class PureCheck(unittest.TestCase):
                 self.assertIn(path, problems[0])
                 self.assertEqual(self.snapshot(), before)  # not even appended to
                 os.chmod(path, 0o444)
+
+    def test_xcrun_cache_notes(self):
+        temp = os.path.join(self.tmp, "usertemp")
+        os.makedirs(temp)
+        cache = os.path.join(temp, "xcrun_db")
+        notes = sandboxcheck.xcrun_cache_notes(temp)  # missing, but creatable
+        self.assertEqual(len(notes), 1)
+        self.assertIn(cache, notes[0])
+        self.assertEqual(os.listdir(temp), [])
+        with open(cache, "w") as handle:
+            handle.write("db")
+        self.assertEqual(len(sandboxcheck.xcrun_cache_notes(temp)), 1)
+        os.chmod(cache, 0o444)
+        os.chmod(temp, 0o555)
+        self.assertEqual(sandboxcheck.xcrun_cache_notes(temp), [])
+        with open(cache) as handle:
+            self.assertEqual(handle.read(), "db")
+        self.assertEqual(sandboxcheck.xcrun_cache_notes(None), [])
 
     def test_each_creatable_directory_is_named_and_probe_removed(self):
         for rel in ("repo", "repo/bin", "repo/lib", "repo/lib/harness_run", "data",
@@ -228,6 +248,21 @@ class RealSubcommand(support.RootCase):
         self.assertIn("created in %s" % self.root, done.stderr)
         self.assertEqual(done.stdout, "")
         self.assertFalse([n for n in os.listdir(self.root) if "check-sandbox" in n])
+
+    def test_xcrun_cache_is_a_note_not_a_failure(self):
+        from harness_run import anchors
+        user_temp = anchors.user_temp_directory()
+        cache = os.path.realpath(os.path.join(user_temp or "/nonexistent", "xcrun_db"))
+        if not os.path.isfile(cache):
+            self.skipTest("no xcrun cache here")
+        done = self.run_check(DENY_ALL)
+        self.assertNotIn("xcrun", done.stdout)
+        # Only opened for appending, never written (see PureCheck for the content check).
+        profile = DENY_ALL + '(allow file-write* (literal "%s"))' % cache
+        done = self.run_check(profile)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("note: this session can write the xcrun cache", done.stdout)
+        self.assertTrue(done.stdout.endswith("check-sandbox: ok\n"))
 
     def test_writable_option(self):
         work = os.path.join(self.tmp, "ws")

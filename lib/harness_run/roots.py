@@ -146,12 +146,13 @@ def check_root(root, role, protected, allowed=()):
     for path in p.cli_paths:
         if is_within(path, root):
             raise _refuse(role, root,
-                          "it contains the CLI executable %s" % show_path(path),
+                          "it contains the CLI executable (or launcher Python) %s" % show_path(path),
                           "install the CLI elsewhere, or use another workspace")
     for tree in p.cli_trees:
         if overlaps(root, tree):
             raise _refuse(role, root,
-                          "it is, contains or lies inside the install of a CLI, %s" % show_path(tree),
+                          "it is, contains or lies inside the install of a CLI (or of the launcher's Python), %s"
+                          % show_path(tree),
                           "install the CLI elsewhere, or use another workspace")
     for path in p.path_dirs:
         if is_within(path, root):

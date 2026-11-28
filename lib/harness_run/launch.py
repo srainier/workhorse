@@ -10,15 +10,21 @@ from .errors import HarnessError
 
 
 def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
-            run_id=None):
+            run_id=None, interpreter=None):
     """`args` from `anchors.parse_launch_args`. Raises UsageError, LaunchRefusal
-    (with a category), AlreadyExists or HarnessError."""
+    (with a category), AlreadyExists or HarnessError. `interpreter` is (executable,
+    base_prefix) for tests; by default the Python running this."""
     environ = os.environ if environ is None else environ
     temps = anchors.temp_directories(environ)
     home = anchors.home_directory()
     data_root = anchors.check_data_root(
         args.data_root, temps, anchors.launcher_paths(harness_repo), harness_repo
     )
+    # The Python running this launcher (unsandboxed when escalated) may not live where a
+    # run or the orchestrator can write, and no run may be granted its install.
+    python_files, python_trees = anchors.interpreter_trust(home, *(interpreter or ()))
+    anchors.check_trusted_files("the Python running the launcher", python_files,
+                                data_root, temps)
     config = anchors.read_config(data_root)
     harness_path = anchors.configured_harness_path(config) or harness_repo
     launcher = anchors.launcher_paths(harness_repo, harness_path)
@@ -48,6 +54,8 @@ def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
         anchors.check_cli_files(other.provider, files, data_root, temps)
         cli_paths += [f for f in files if f not in cli_paths]
         cli_trees += [t for t in trees if t not in cli_trees]
+    cli_paths += [f for f in python_files if f not in cli_paths]
+    cli_trees += [t for t in python_trees if t not in cli_trees]
     protected = roots.system_protected(home, launcher, data_root, temps, cli_paths, path_dirs,
                                        cli_trees, anchors.config_paths(data_root))
     env = anchors.cli_environment(anchors.cli_path_value(entries, args.no_path_lookup), environ)

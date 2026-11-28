@@ -132,6 +132,8 @@ def _cmd_check_sandbox(args, out):
     )
     if problems:
         raise HarnessError("check-sandbox: " + "; ".join(problems))
+    for note in sandboxcheck.xcrun_cache_notes(anchors.user_temp_directory()):
+        out.write("check-sandbox: %s\n" % note)
     out.write("check-sandbox: ok\n")
     return EXIT_OK
 

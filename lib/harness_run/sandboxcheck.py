@@ -8,6 +8,12 @@ harness repo, its `bin/` or `lib/` directories, its git directories or their `ho
 data root top level, `runtime/`, a Codex home or its rules directory; and if a `--writable`
 path is not writable.
 
+It also reports, without failing, whether this session can write the per-user `xcrun`
+cache (`<user temp>/xcrun_db`). `/usr/bin/python3` and `/usr/bin/git` are `xcrun` shims
+that follow that cache, so an escalated command must never start with them (spec sections
+9.7, 9.9). The temporary directory is writable to the orchestrator by design (D-A), so this
+is a note, not a failure.
+
 It never changes content: existing files are opened for appending, without creating or
 truncating, and closed at once; a probe file is created exclusively under a unique name
 and removed at once.
@@ -164,3 +170,21 @@ def check_sandbox(harness_repo, data_root, home, codex_homes, writable=()):
         if not ok:
             problems.append("not writable: %s (--writable)" % show_path(path))
     return problems
+
+
+def xcrun_cache_notes(user_temp):
+    """Notes (not failures) about the `xcrun` cache in the per-user temporary directory."""
+    if not user_temp:
+        return []
+    cache = os.path.join(user_temp, "xcrun_db")
+    writable = can_open_for_writing(cache)
+    if writable is None:
+        writable = can_create_in(user_temp)
+    if not writable:
+        return []
+    return [
+        "note: this session can write the xcrun cache %s, which /usr/bin/python3 and "
+        "/usr/bin/git follow; start and run must be escalated as <python3> -I "
+        "<harness>/bin/harness-run with the real interpreter, never /usr/bin/python3 "
+        "(spec section 9.7)" % show_path(cache)
+    ]

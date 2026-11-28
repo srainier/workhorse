@@ -151,6 +151,14 @@ def work_grants(brief, protected, work_dir):
                 if not any(git_dir == g for g, _ in grants):
                     check_root(git_dir, GIT, protected)
         elif lstat_or_none(os.path.join(root, ".git")) is not None:
+            if root != os.path.realpath(workspace.path):  # a file workspace: root is its parent
+                raise LaunchRefusal(
+                    "workspace %s: %s lies at the root of the repo %s, so its grant would be "
+                    "the whole repo with its .git; move the file out of the repo's root, or "
+                    "drop this entry if the repo is already a kind git workspace (the file "
+                    "is then writable through it)"
+                    % (workspace.name, show_path(workspace.path), show_path(root))
+                )
             raise LaunchRefusal(
                 "workspace %s: %s has a .git; set its kind to git so its hooks and config "
                 "are protected" % (workspace.name, show_path(root))

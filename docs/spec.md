@@ -537,8 +537,12 @@ Smaller differences for files that were valid but unusual, or for habits:
 
 ### 8.1 The launcher
 
-`bin/harness-run` (Python 3.9, standard library only, run as `/usr/bin/python3 -I`;
-modules in `lib/harness_run/`). Both orchestrators use it. Subcommands:
+`bin/harness-run` (Python 3.9, standard library only; modules in `lib/harness_run/`). Both
+orchestrators use it. `start` and `run` are always invoked as
+`<python3> -I <harness_path>/bin/harness-run …`, where `<python3>` is the absolute path of
+the **real** interpreter, never `/usr/bin/python3`, `/usr/bin/env` or another `xcrun` shim
+(§9.7, §9.9). The file's `#!/usr/bin/python3 -I` line is for the other subcommands and
+interactive use. Subcommands:
 
 | Subcommand | Purpose | Codex orchestrator |
 |---|---|---|
@@ -547,7 +551,7 @@ modules in `lib/harness_run/`). Both orchestrators use it. Subcommands:
 | `run --data-root <path> [--no-path-lookup] <brief>` | The same supervision in the foreground, for a runtime that kills detached processes. | outside, through the user's rule |
 | `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed or interrupted and none running; 2: any still running. Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
-| `check-sandbox [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable. Changes nothing. | in its sandbox, at every session start |
+| `check-sandbox [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable. Changes nothing. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
 | `init [--data-root <path>]` | Creates a data root (§3) including `config.md` and `projects/AGENTS.md`; never overwrites. | run by the user in an ordinary terminal |
 
 For `start` and `run`, `--data-root` must come right after the subcommand, exactly once; a
@@ -588,8 +592,9 @@ together (all of the round's reviewers, or those being rerun), or the decision a
    - **Native, Claude Code:** spawn a general-purpose subagent with the prompt (§8.4),
      passing `model` and `effort` only when they are not `default`.
    - **Native, Codex:** spawn a subagent with the prompt, requesting no model or effort.
-   - **CLI:** `<harness_path>/bin/harness-run start --data-root <data root> [--no-path-lookup]
-     <brief>...` with absolute paths and no wrapper, pipe, redirection or environment prefix;
+   - **CLI:** `<python3> -I <harness_path>/bin/harness-run start --data-root <data root>
+     [--no-path-lookup] <brief>...` (`<python3>` as in §8.1) with absolute paths and no
+     wrapper, pipe, redirection or environment prefix;
      a Codex orchestrator always passes `--no-path-lookup` (its rule fixes it). Then repeat
      `wait` until no run is `running`, relaying progress (§12.3) after each call. If the
      runtime kills `start`'s detached processes, use `run` instead (one brief per call).
@@ -770,6 +775,12 @@ the sandboxed session can set may decide what they trust:
   `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS` or API keys. A user who needs one configures a wrapper script in `clis`.
 - **Brief values** go into a command only after validation (provider, model, effort and
   paths); no brief text is ever an argument.
+- **The launcher's own Python** (`sys.executable`, every link met resolving it, and its
+  target) may not lie inside the data root or a temporary directory, and its install tree
+  (as for a CLI, below) and `sys.base_prefix` (its standard library) are protected like a
+  CLI's: no root may contain the interpreter, and no workspace or git directory may overlap
+  those trees. This keeps runs away from the unsandboxed interpreter; it cannot detect an
+  `xcrun` shim that ran something else instead, which the escalation rule closes (§9.7).
 
 **Refused writable roots.** After `realpath`, every writable root (workspace, derived git
 directory and job path) is refused if it is or contains the home directory, or is, contains
@@ -790,7 +801,11 @@ This covers wrapper scripts such as the Codex app's `bin/codex`, which runs
 `../CodexCLI.app/Contents/MacOS/codex`; a wrapper that runs something outside its install
 tree by other means is not followed, so `clis` should name the program itself or a wrapper
 kept beside it. A link on the way to a CLI, or its interpreter, inside the data root or a
-temporary directory is refused. Every root is also refused if it contains `config.md`, a link on the way to
+temporary directory is refused. The other provider's CLI counts only when it is configured
+in `clis` or found on the lookup `PATH`; a configured one whose link or interpreter lies in
+the data root or a temporary directory refuses the run even though the run doesn't use it.
+Configure both `clis` entries whenever CLI work runs are used (a Codex orchestrator must
+anyway), so both installs are always protected. Every root is also refused if it contains `config.md`, a link on the way to
 it or its target (`config.md` may be a link into a dotfiles repo). A **workspace** is
 refused if it is or lies inside a directory named `.git` or one that looks like a git
 directory (`HEAD`, `objects/` and `refs/`: a bare repo); name the working tree as a kind
@@ -824,8 +839,20 @@ A sandboxed Codex orchestrator must not be able to edit the launcher, its librar
 - **Escalation:** only `start` and `run` run outside the sandbox (sandboxes don't nest and
   CLI runs need the network), through a user rules file under `~/.codex/rules/` that the user
   installs (`templates/codex-harness.rules`): `prefix_rule`s allowing exactly
-  `<harness>/bin/harness-run start --data-root <data root> --no-path-lookup` and the same for
-  `run`. No project-scoped rules. A Codex orchestrator therefore needs both `clis` entries in
+  `["<python3>", "-I", "<harness>/bin/harness-run", "start", "--data-root", "<data root>",
+  "--no-path-lookup"]` and the same for `run`. No project-scoped rules.
+  - **`<python3>` is the real interpreter, not a shim.** The first program the escalated
+    command runs must be one the sandboxed session cannot redirect. `/usr/bin/python3` (and so
+    the `#!` line of `bin/harness-run`, and `/usr/bin/env python3`) is an `xcrun` shim that
+    follows the per-user `xcrun_db` cache, which the orchestrator's sandbox can write
+    (§9.9): a planted entry would run a program of the session's choice unsandboxed, before
+    any launcher code. The user picks `<python3>` at install time, outside any session, as
+    the interpreter inside `xcode-select -p` or `/Library/Developer/CommandLineTools`
+    (for example `/Applications/Xcode.app/Contents/Developer/usr/bin/python3` or
+    `/Library/Developer/CommandLineTools/usr/bin/python3`), found by listing that directory,
+    not with `xcrun -f` or `which`, which read the same cache. The rules file, the documented
+    commands and the orchestrator's invocation all use that path; the orchestrator never
+    starts the command with `/usr/bin/` or `env`. A Codex orchestrator therefore needs both `clis` entries in
   `config.md`. The rule also matches extra arguments after the prefix, so the launcher
   refuses a second `--data-root` and unknown options (§8.1).
 - **At every session start** the Codex orchestrator confirms its working directory is
@@ -874,15 +901,21 @@ before writing the run's brief (§7.6, §8.2 step 1).
   the run creates itself stays writable with its hooks and config, so git run there later
   outside a sandbox may run planted code. A scan before the run could not close this (the
   run can `git init` one), so treat such directories like any other the run wrote.
-- **xcrun shims.** `/usr/bin/python3` and `/usr/bin/git` are `xcrun` shims. An inherited
-  `DEVELOPER_DIR` makes them run `<DEVELOPER_DIR>/usr/bin/xcrun` instead of the real tool
-  (tested in task 004, `output/evidence/xcrun/`), before any Python code or `-I` applies.
-  The CLI's environment never carries `DEVELOPER_DIR`, `SDKROOT` or `TOOLCHAINS` (§9.6). The
-  launcher's own `#!/usr/bin/python3` would follow one inherited by an escalated `start`;
-  whether environment carries into escalated commands is untested (CLI probe §10), and so
-  is whether the shims trust a planted `xcrun_db` cache in the per-user temp directory,
-  which a sandboxed Codex orchestrator can write. Tasks 005 and 007 must settle both, for
-  example with a launcher interpreter that is not a shim.
+- **xcrun shims.** `/usr/bin/python3` and `/usr/bin/git` are `xcrun` shims. They run the
+  tool named by an inherited `DEVELOPER_DIR` (tested in task 004, `output/evidence/xcrun/`)
+  or by the per-user cache `<confstr DARWIN_USER_TEMP_DIR>/xcrun_db`, which a sandboxed
+  Codex orchestrator can write (tested in task 004's round-2 security review: an edited entry
+  made `/usr/bin/python3 -I` run another program; no generated run sandbox can write it).
+  Closed by design: `start` and `run` are escalated only as `<python3> -I …` with the real
+  interpreter (§9.7), so no shim runs before the launcher; the CLI's environment never
+  carries `DEVELOPER_DIR`, `SDKROOT` or `TOOLCHAINS` (§9.6); the launcher runs no git; and
+  `check-sandbox` notes when the cache is writable (§8.1). **Residuals:** the CLIs run by the
+  launcher may themselves call `/usr/bin/git` or another shim, outside any sandbox for their
+  own parent process (task 004 found no such call at startup; later calls are untested), and
+  Codex runs an escalated command in `zsh -lc`, which reads the user's own `~/.zshenv` and
+  `~/.zprofile` (the sandbox cannot write them, CLI probe §10). Anything else run
+  unsandboxed through a shim (the user's own `git`, `python3`) after a sandboxed Codex
+  session can follow a planted cache entry; the cache is rebuilt by `xcrun` on later calls.
 - **Git hooks and config.** Work runs need write access to git directories to commit. The
   protected files (§9.3) close every redirect route tested, but the rest of `.git` stays
   writable (submodules' `.git/modules`, `info/`, objects, refs, worktrees the run adds

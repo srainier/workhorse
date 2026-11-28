@@ -4,6 +4,7 @@ that are git directories; derived git directories; the linked layout's own check
 final_check; and every branch of the layout reader and workspace lookup. Fixtures live
 under ~/harness-cli-scratch/tests/; no real CLI is run."""
 import os
+import sys
 
 import launchsupport as L
 from harness_run import anchors, briefs, commands, roots
@@ -56,6 +57,83 @@ class InstallTreePure(L.unittest.TestCase):
         roots.check_root("/Applications/Other.app", roots.WORKSPACE, protected)
 
 
+class InterpreterTrustPure(L.unittest.TestCase):
+    HOME = "/Users/u"
+
+    def test_trees(self):
+        xcode = "/Nowhere/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework"
+        files, trees = anchors.interpreter_trust(
+            self.HOME, xcode + "/Versions/3.9/bin/python3.9", xcode + "/Versions/3.9")
+        self.assertEqual(trees, ["/Nowhere/Xcode.app"])
+        self.assertIn(xcode + "/Versions/3.9/bin/python3.9", files)
+        clt = "/Nowhere/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9"
+        _, trees = anchors.interpreter_trust(self.HOME, clt + "/bin/python3.9", clt)
+        self.assertEqual(trees, [clt])
+        # A stdlib outside the program's own tree is protected as well.
+        _, trees = anchors.interpreter_trust(self.HOME, "/opt/py/bin/python3", "/opt/stdlib")
+        self.assertEqual(trees, ["/opt/py", "/opt/stdlib"])
+        # Never home itself.
+        _, trees = anchors.interpreter_trust(self.HOME, "/Users/u/bin/python3", "/Users/u")
+        self.assertEqual(trees, ["/Users/u/bin"])
+        for bad in ("", "python3"):
+            with self.subTest(executable=bad), self.assertRaises(LaunchRefusal):
+                anchors.interpreter_trust(self.HOME, bad, "/opt/stdlib")
+
+    def test_the_running_interpreter_by_default(self):
+        files, trees = anchors.interpreter_trust(L.HOME)
+        self.assertIn(os.path.realpath(sys.executable), files)
+        self.assertTrue(any(roots.is_within(os.path.realpath(sys.base_prefix), t)
+                            for t in trees), trees)
+
+
+class LauncherInterpreter(L.ScratchCase):
+    """The Python running the launcher: never in the data root or temp, never granted."""
+
+    def prepare_with(self, brief_path, interpreter):
+        parsed = anchors.parse_launch_args("start", self.args() + [brief_path])
+        return L.launch.prepare(parsed, brief_path, environ={"PATH": "/usr/bin:/bin"},
+                                run_id="20261127-120000-0000abcd", interpreter=interpreter)
+
+    def test_install_and_stdlib_are_protected(self):
+        python = executable(os.path.join(self.base, "py", "bin", "python3"))
+        stdlib = os.path.join(self.base, "stdlib")
+        os.makedirs(os.path.join(stdlib, "lib"))
+        other = os.path.join(self.base, "other")
+        os.makedirs(other)
+        for name, path in (("py", os.path.join(self.base, "py")), ("lib", stdlib + "/lib"),
+                           ("other", other)):
+            self.add_workspace(name, path, "folder")
+        for name in ("py", "lib"):
+            with self.subTest(workspace=name):
+                self.task(workspaces=[name])
+                with self.assertRaises(LaunchRefusal) as caught:
+                    self.prepare_with(self.brief("work", "codex"), (python, stdlib))
+                self.assertRegex(str(caught.exception), "launcher(.s)? Python")
+        self.task(workspaces=["other"])
+        self.prepare_with(self.brief("work", "codex"), (python, stdlib))
+        # The running interpreter is protected by default.
+        self.workspaces = []
+        here = os.path.dirname(os.path.realpath(sys.executable))
+        self.add_workspace("here", here, "folder")
+        self.task(workspaces=["here"])
+        self.assertRefusedWith("launcher", self.brief("work", "claude"))
+
+    def test_interpreter_in_data_root_or_temp(self):
+        python = executable(os.path.join(self.project_dir, "py", "bin", "python3"))
+        brief = self.brief("review", "claude")
+        with self.assertRaises(LaunchRefusal) as caught:
+            self.prepare_with(brief, (python, os.path.dirname(python)))
+        self.assertIn("the Python running the launcher depends on %s, inside the data root"
+                      % python, str(caught.exception))
+        temp = os.path.realpath(L.tempfile.mkdtemp())
+        self.addCleanup(L.shutil.rmtree, temp, True)
+        link = os.path.join(temp, "python3")
+        os.symlink(sys.executable, link)
+        with self.assertRaises(LaunchRefusal) as caught:
+            self.prepare_with(brief, (link, sys.base_prefix))
+        self.assertIn("inside the temporary directory", str(caught.exception))
+
+
 class CliInstall(L.ScratchCase):
     def work(self, *names):
         self.task(workspaces=list(names))
@@ -91,7 +169,7 @@ class CliInstall(L.ScratchCase):
         os.symlink(os.path.join(links, "claude"), entry)
         self.config(clis={"claude": entry, "codex": None})
         self.add_workspace("links", links, "folder")
-        self.assertRefusedWith("CLI executable %s/claude" % links, self.work("links"))
+        self.assertRefusedWith("Python) %s/claude" % links, self.work("links"))
         # A symlinked directory on the way counts too.
         real_dir = self.folder(os.path.join(self.base, "realdir"))
         executable(os.path.join(real_dir, "claude"))
@@ -142,11 +220,16 @@ class CliInstall(L.ScratchCase):
         lib = self.folder(os.path.join(node_pkg, "lib"))
         self.add_workspace("lib", lib, "folder")
         environ = {"PATH": os.path.join(node_pkg, "bin") + ":/usr/bin:/bin"}
-        self.assertRefusedWith("install of a CLI, %s" % node_pkg, self.work("lib"),
+        self.assertRefusedWith("Python), %s" % node_pkg, self.work("lib"),
                                environ=environ)
         # An absolute interpreter, and no interpreter at all.
         executable(self.clis["claude"], "#!%s/bin/fakenode\n" % node_pkg)
         self.assertRefusedWith("install of a CLI", self.work("lib"))
+        # `/usr/bin/env /abs/path` names the absolute interpreter directly.
+        executable(self.clis["claude"], "#!/usr/bin/env %s/bin/fakenode\n" % node_pkg)
+        self.assertEqual(anchors.script_interpreter(self.clis["claude"], []),
+                         "%s/bin/fakenode" % node_pkg)
+        self.assertRefusedWith("Python), %s" % node_pkg, self.work("lib"))
         executable(self.clis["claude"], "not a script\n")
         self.assertIsNone(anchors.script_interpreter(self.clis["claude"], []))
         self.prepare(self.work("lib"))
@@ -165,6 +248,26 @@ class LinkedConfig(L.ScratchCase):
         self.workspaces = []
         self.add_workspace("dots", dotfiles, "folder")
         self.assertRefusedWith("config.md", self.brief("work", "codex"))
+
+    def test_every_link_on_the_way_to_config_is_protected(self):
+        """config.md -> mid/config.md -> dots/config.md: mid holds only a link."""
+        dots = os.path.join(self.base, "dots")
+        mid = os.path.join(self.base, "mid")
+        other = os.path.join(self.base, "other")
+        for path in (dots, mid, other):
+            os.makedirs(path)
+        config = os.path.join(self.root, "config.md")
+        os.rename(config, os.path.join(dots, "config.md"))
+        os.symlink(os.path.join(dots, "config.md"), os.path.join(mid, "config.md"))
+        os.symlink(os.path.join(mid, "config.md"), config)
+        self.assertEqual(anchors.config_paths(self.root),
+                         [config, os.path.join(mid, "config.md"), os.path.join(dots, "config.md")])
+        self.add_workspace("mid", mid, "folder")
+        self.add_workspace("other", other, "folder")
+        self.task(workspaces=["mid"])
+        self.assertRefusedWith("link to it, %s/config.md" % mid, self.brief("work", "claude"))
+        self.task(workspaces=["other"])
+        self.prepare(self.brief("work", "claude"))
 
 
 class GitDirectoryWorkspaces(L.ScratchCase):
@@ -185,6 +288,17 @@ class GitDirectoryWorkspaces(L.ScratchCase):
         self.workspaces = []
         self.add_workspace("db", repo + "/.git/x.sqlite", "sqlite")
         self.assertRefusedWith("git directory", self.work("db"))
+
+    def test_empty_directory_named_dot_git(self):
+        """Named .git is enough, even without HEAD, objects/ and refs/."""
+        parent = os.path.join(self.base, "plain")
+        os.makedirs(os.path.join(parent, ".git", "sub"))
+        for name, path in (("dotgit", parent + "/.git"), ("sub", parent + "/.git/sub")):
+            with self.subTest(path=path):
+                self.workspaces = []
+                self.add_workspace(name, path, "folder")
+                self.assertRefusedWith("inside the git directory %s/.git" % parent,
+                                       self.work(name))
 
     def test_bare_repo(self):
         bare = os.path.join(self.base, "bare.repo")

@@ -16,6 +16,7 @@ import os
 import pwd
 import re
 import stat
+import sys
 from collections import namedtuple
 
 from . import locations
@@ -452,18 +453,54 @@ def cli_trust(cli, home, path_entries):
 def check_cli_files(provider, files, data_root, temps):
     """A link on the way to a CLI, or its interpreter, may not be in a place a run or a
     sandboxed orchestrator can write: the data root or a temporary directory."""
+    check_trusted_files("the %s CLI" % provider, files, data_root, temps)
+
+
+def check_trusted_files(what, files, data_root, temps):
     for path in files:
         if is_within(path, data_root):
             raise LaunchRefusal(
-                "the %s CLI depends on %s, inside the data root, which runs and "
-                "orchestrators can write; install it elsewhere" % (provider, show_path(path))
+                "%s depends on %s, inside the data root, which runs and "
+                "orchestrators can write; install it elsewhere" % (what, show_path(path))
             )
         for temp in temps:
             if is_within(path, temp):
                 raise LaunchRefusal(
-                    "the %s CLI depends on %s, inside the temporary directory %s; install "
-                    "it elsewhere" % (provider, show_path(path), show_path(temp))
+                    "%s depends on %s, inside the temporary directory %s; install "
+                    "it elsewhere" % (what, show_path(path), show_path(temp))
                 )
+
+
+def interpreter_trust(home, executable=None, base_prefix=None):
+    """The Python running this launcher, which runs unsandboxed when escalated (spec
+    section 9.6): (files, trees) as for `cli_trust`. `files` holds the interpreter path,
+    every link met resolving it and its target; `trees` its install tree and, if not
+    inside that, `sys.base_prefix` (the standard library). Neither may be granted.
+
+    This protects the interpreter from runs; it cannot detect an `xcrun` shim that ran
+    something else instead (that runs before any Python does): only the escalation rule
+    naming the real interpreter closes that (spec section 9.7)."""
+    executable = sys.executable if executable is None else executable
+    base_prefix = sys.base_prefix if base_prefix is None else base_prefix
+    files, trees = [], []
+    if not executable or not os.path.isabs(executable):
+        raise LaunchRefusal(
+            "cannot tell which Python runs the launcher (sys.executable is %s); run it as "
+            "<python3> -I <harness>/bin/harness-run" % show_path(executable or "empty")
+        )
+    real = os.path.realpath(executable)
+    for path in [executable] + link_chain(executable) + [real]:
+        if path not in files:
+            files.append(path)
+    tree = install_tree(real, home)
+    if tree is not None:
+        trees.append(tree)
+    if base_prefix and os.path.isabs(base_prefix):
+        prefix = os.path.realpath(base_prefix)
+        if (not is_within(home, prefix)
+                and not any(is_within(prefix, t) for t in trees)):
+            trees.append(prefix)
+    return files, trees
 
 
 def config_paths(data_root):
