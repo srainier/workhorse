@@ -529,7 +529,9 @@ Tested with Claude Code 2.1.332 and a scratch stand-in for that directory:
   and checks again just before starting Claude. If you see that refusal, close your Claude
   sessions, find out what changed it, then remove it.
 - **The checks can be beaten.** A link swapped in after Claude had started, while it waited
-  for its prompt, **did** let the run write the link's target.
+  for its prompt, **did** let the run write the link's target. A swap between two commands
+  of a run made Claude refuse further commands (one test). Don't rely on the winning window
+  being hard to hit: the denied paths below are what holds.
 - **Denied in every Claude CLI run, swap or not:** the harness repo and its git directory,
   `config.md`, the data root's `context/`, `types/` and (except in work runs) `projects/`,
   `~/.claude`, `~/.claude.json`, `~/.codex`, `~/Library`, `~/.config`, `~/.ssh`, `~/.local`,
@@ -540,12 +542,22 @@ Tested with Claude Code 2.1.332 and a scratch stand-in for that directory:
 - **Still open if a swap wins:** everything else you own, such as other repositories,
   `~/bin`, a user-writable `/opt/homebrew`, other hidden folders (`~/.cargo`, `~/.nvm`),
   files that links inside the denied folders point to, and other runs' files under
-  `runtime/`. Code you run from there later runs as you and could change the harness.
-- **Not tested:** a swap of the real `/tmp/claude-<uid>`, whether one can be timed against a
-  run the launcher starts (its prompt arrives at once), and links planted inside the
+  `runtime/`. Code you run from there later runs as you and could change the harness. This
+  includes what your zsh startup files load: see the next section.
+- **Not tested:** a swap of the real `/tmp/claude-<uid>`, how hard a swap is to time against
+  a run the launcher starts (its prompt arrives at once), and links planted inside the
   directory.
 - **To remove the route,** stop the Codex orchestrator writing temporary directories with
   the two `exclude_*` flags under "Temporary directories" above.
+
+### Startup files of a Codex orchestrator's escalated commands
+
+Codex runs each escalated `start` and `run` through `zsh -lc`, outside the sandbox, which
+reads `~/.zshenv`, `~/.zprofile` and `~/.zlogin`. Anything those files **source or run** from
+a place you own, such as `eval "$(/opt/homebrew/bin/brew shellenv)"`, `~/.cargo/env` or an
+nvm script, then runs unsandboxed at the next `start`. A CLI work run pointed at that folder
+(for example `/opt/homebrew`), or a Claude run that wins the swap above, could rewrite it.
+Keep those three files absent, or let them load only files owned by root.
 
 ## Tests
 

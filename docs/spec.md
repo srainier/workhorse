@@ -1090,7 +1090,9 @@ writing the run's brief (§7.6, §8.2 step 1).
   writes. Tested with Claude Code 2.1.332 on a stand-in base directory (task 007; the live
   directory was never moved): Claude refused to start on a link planted beforehand, but a
   link swapped in after startup, while Claude waited for its prompt, **did** give the
-  run's shell write access to the link's target. With the denied paths of §9.2, writes,
+  run's shell write access to the link's target (a swap between two Bash calls instead made
+  Claude refuse further sandboxed commands; one test, control without the deny list). With
+  the denied paths of §9.2, writes,
   creations and renames (an ancestor included) of stand-ins for the launcher, `config.md`,
   `context/`, `types/`, `~/.codex`, `~/.claude`, `~/.zshenv` and `~/.zprofile` were then
   refused. What remains if a swap wins: the run can write anything else the user owns that
@@ -1098,12 +1100,18 @@ writing the run's brief (§7.6, §8.2 step 1).
   directories such as `~/.cargo`, targets of links *inside* a denied directory, other runs'
   directories under `runtime/`, new entries at the data root's top level), and Claude's own
   unsandboxed process writes its temp files into the target. Code run later from such a
-  place runs as the user and could change the launcher. Untested: the live path, timing a
-  swap against a launched run (whose prompt arrives at once), and links planted inside the
-  directory. Excluding temp from the orchestrator's sandbox
+  place runs as the user and could change the launcher. Untested: the live path, how hard a
+  swap is to time against a launched run (whose prompt arrives at once), and links planted
+  inside the directory. Excluding temp from the orchestrator's sandbox
   (`sandbox_workspace_write.exclude_slash_tmp=true`, with
   `exclude_tmpdir_env_var=true`) removes the planting step; it is not part of the start
   command because shell here-documents and `mktemp` then fail (task 007, `codex sandbox`).
+- **What startup files load:** denying `~/.zshenv`, `~/.zprofile` and `~/.zlogin` doesn't
+  protect what they source or run. If that lies where the user can write (`brew shellenv`
+  under `/opt/homebrew`, `~/.cargo/env`, nvm), a CLI work run granted that directory, or a
+  Claude run that wins the swap above, can change code that the next escalated command's
+  `zsh -lc` runs unsandboxed, with no further step by the user. The user keeps these files
+  absent or limited to root-owned paths; the launcher doesn't check this.
 - **Data root in a git work tree:** if the data root or a directory above it is a git work
   tree, both CLIs run the `/usr/bin/git` shim outside their sandbox at startup, which a
   planted `xcrun_db` entry redirects (task 004 security review). The user must not set up such
