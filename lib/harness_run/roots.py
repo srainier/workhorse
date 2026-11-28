@@ -4,6 +4,7 @@
 pass made-up paths. `system_protected` builds the real one.
 """
 import os
+import stat
 from collections import namedtuple
 
 from .errors import LaunchRefusal, show_path
@@ -18,11 +19,14 @@ GIT = "git directory"
 
 Protected = namedtuple(
     "Protected",
-    "home launcher data_root claude_dir codex_dir library temps cli_paths path_dirs",
+    "home launcher data_root claude_dir codex_dir library temps cli_paths path_dirs "
+    "cli_trees config_paths",
+    defaults=((), ()),
 )
 
 
-def system_protected(home, launcher, data_root, temps, cli_paths, path_dirs):
+def system_protected(home, launcher, data_root, temps, cli_paths, path_dirs, cli_trees=(),
+                     config_paths=()):
     return Protected(
         home=home,
         launcher=tuple(launcher),
@@ -33,6 +37,8 @@ def system_protected(home, launcher, data_root, temps, cli_paths, path_dirs):
         temps=tuple(temps),
         cli_paths=tuple(cli_paths),
         path_dirs=tuple(path_dirs),
+        cli_trees=tuple(cli_trees),
+        config_paths=tuple(config_paths),
     )
 
 
@@ -51,6 +57,28 @@ def _hidden_under_home(root, home):
             return None
         if is_within(above, home) and is_within(home, above):
             return current if os.path.basename(current).startswith(".") else None
+        current = above
+
+
+def _looks_like_git_dir(path):
+    """A directory holding `HEAD`, `objects/` and `refs/` (a `.git` or a bare repo)."""
+    try:
+        return (stat.S_ISREG(os.lstat(os.path.join(path, "HEAD")).st_mode)
+                and stat.S_ISDIR(os.lstat(os.path.join(path, "objects")).st_mode)
+                and stat.S_ISDIR(os.lstat(os.path.join(path, "refs")).st_mode))
+    except OSError:
+        return False
+
+
+def _git_directory_at_or_above(root):
+    """`root` or its nearest ancestor that is named `.git` or looks like a git directory."""
+    current = root
+    while True:
+        if os.path.basename(current).lower() == ".git" or _looks_like_git_dir(current):
+            return current
+        above = os.path.dirname(current)
+        if above == current:
+            return None
         current = above
 
 
@@ -76,6 +104,11 @@ def check_root(root, role, protected, allowed=()):
     if is_within(p.data_root, root):
         raise _refuse(role, root, "it is or contains the data root",
                       "use a directory outside the data root")
+    for path in p.config_paths:
+        if is_within(path, root):
+            raise _refuse(role, root,
+                          "it contains config.md or a link to it, %s" % show_path(path),
+                          "never grant the launcher's configuration")
     if is_within(root, p.data_root):
         exact = role in (JOB, WORK_DIR) and any(
             os.path.normcase(root) == os.path.normcase(a) for a in allowed
@@ -88,6 +121,13 @@ def check_root(root, role, protected, allowed=()):
             )
     if role not in (WORKSPACE, GIT):
         return
+    if role == WORKSPACE:
+        git_dir = _git_directory_at_or_above(root)
+        if git_dir is not None:
+            raise _refuse(
+                role, root, "it is or lies inside the git directory %s" % show_path(git_dir),
+                "name the repo's working tree as a kind git workspace instead",
+            )
     hidden = _hidden_under_home(root, p.home)
     if hidden is not None:
         raise _refuse(role, root,
@@ -107,6 +147,11 @@ def check_root(root, role, protected, allowed=()):
         if is_within(path, root):
             raise _refuse(role, root,
                           "it contains the CLI executable %s" % show_path(path),
+                          "install the CLI elsewhere, or use another workspace")
+    for tree in p.cli_trees:
+        if overlaps(root, tree):
+            raise _refuse(role, root,
+                          "it is, contains or lies inside the install of a CLI, %s" % show_path(tree),
                           "install the CLI elsewhere, or use another workspace")
     for path in p.path_dirs:
         if is_within(path, root):

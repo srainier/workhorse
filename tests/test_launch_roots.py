@@ -212,12 +212,40 @@ class WorkspaceRoots(L.ScratchCase):
         self.add_workspace("x", "/a/../b", "folder")
         self.assertRefusedWith("", self.work("x"))
 
-    def test_overlapping_workspaces(self):
+    def granted(self, plan):
+        paths = [p for p, _ in plan.grants]
+        self.assertEqual(len(paths), len(set(paths)), paths)
+        return paths
+
+    def test_shared_grants_are_granted_once(self):
         ws = self.git_repo()
         self.add_workspace("a", ws)
-        self.workspaces.append({"name": "b", "path": ws, "kind": "git"})
-        self.project()
-        self.assertRefusedWith("twice", self.work("a", "b"))
+        self.add_workspace("b", ws)
+        self.assertIn(ws, self.granted(self.prepare(self.work("a", "b"))))
+        # Two linked worktrees of one repo share <common>/objects, refs and logs.
+        main = self.git_repo("main")
+        self.add_workspace("w1", self.worktree(main, "w1"))
+        self.add_workspace("w2", self.worktree(main, "w2"))
+        plan = self.prepare(self.work("w1", "w2"))
+        self.assertIn(main + "/.git/objects", self.granted(plan))
+        for name in ("w1", "w2"):
+            self.assertIn(main + "/.git/worktrees/%s/gitdir" % name, plan.protected)
+        # Two sqlite files in one directory, and a folder workspace for that directory.
+        folder = os.path.join(self.base, "dbs")
+        for name in ("one", "two"):
+            self.write(os.path.join(folder, name + ".sqlite"), "")
+            self.add_workspace(name, os.path.join(folder, name + ".sqlite"), "sqlite")
+        self.add_workspace("dbs", folder, "folder")
+        plan = self.prepare(self.work("one", "two", "dbs"))
+        self.assertEqual(self.granted(plan).count(folder), 1)
+
+    def test_granted_and_protected_for_another_workspace(self):
+        ws, common, _ = CraftedGitFiles.make_fake_worktree(self)
+        os.makedirs(common + "/hooks")
+        self.add_workspace("ws", ws)
+        self.add_workspace("hooks", common + "/hooks", "folder")
+        self.assertRefusedWith("granted to one workspace and protected for another",
+                               self.work("ws", "hooks"))
 
     def test_review_runs_get_no_grants_even_with_workspaces(self):
         ws = self.add_workspace("ws", self.git_repo())

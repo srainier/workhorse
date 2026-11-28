@@ -144,8 +144,6 @@ def work_grants(brief, protected, work_dir):
         check_root(root, WORKSPACE, protected, allowed)
         grants.append((root, WORKSPACE))
         if workspace.kind == "git":
-            if root != os.path.realpath(workspace.path):
-                raise LaunchRefusal("workspace %s: kind git needs a directory" % workspace.name)
             layout = gitdirs.read_layout(root)
             grants.extend((path, GIT) for path in layout.writable if path != root)
             protected_paths.extend(layout.protected)
@@ -157,13 +155,25 @@ def work_grants(brief, protected, work_dir):
                 "workspace %s: %s has a .git; set its kind to git so its hooks and config "
                 "are protected" % (workspace.name, show_path(root))
             )
-    seen = []
+    # Two workspaces may share a grant (worktrees of one repo share <common>/objects; two
+    # sqlite files share a directory): grant it once. A workspace's own role wins over git.
+    unique = []
     for path, role in grants:
         check_safe(path, role)
         check_root(path, role, protected, allowed)
-        if path in seen:
-            raise LaunchRefusal("%s %s is granted twice (workspaces overlap)" % (role, show_path(path)))
-        seen.append(path)
+        same = [i for i, (p, _) in enumerate(unique) if os.path.normcase(p) == os.path.normcase(path)]
+        if not same:
+            unique.append((path, role))
+        elif role == WORKSPACE:
+            unique[same[0]] = (unique[same[0]][0], WORKSPACE)
+    grants = unique
+    granted = set(path for path, _ in grants)
+    for path in protected_paths:
+        if path in granted:
+            raise LaunchRefusal(
+                "%s is granted to one workspace and protected for another; list the "
+                "workspaces in separate tasks" % show_path(path)
+            )
     for path in protected_paths:
         check_safe(path, "protected path")
     return grants, _unique(protected_paths), job_dirs
@@ -289,7 +299,7 @@ def build_plan(brief, cli, env, protected, harness_path, prompt_template, run_id
     run_dir = os.path.join(runtime, run_id)
     work_dir = os.path.join(run_dir, "work")
     private_dir = os.path.join(run_dir, "private")
-    for path in (data_root, run_dir, cli.real):
+    for path in (data_root, run_dir):
         check_safe(path, "path")
     if not no_symlink_below(data_root, run_dir):
         raise LaunchRefusal("%s has a symlinked component" % show_path(run_dir))

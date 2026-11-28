@@ -1,10 +1,12 @@
 """`harness-run check-sandbox [--writable <path>]...` (spec sections 8.1, 9.7; plan D9).
 
 Run by a Codex orchestrator inside its sandbox at every session start. It fails, naming
-the path, if the launcher, any of its library files, `config.md` or the Codex rules and
-config can be opened for writing, or a new file can be created in the harness repo, its
-`bin/` or `lib/` directories, the data root top level, `runtime/` or the Codex rules
-directory; and if a `--writable` path is not writable.
+the path, if the data root, its `config.md` or the launcher is missing; if the launcher,
+any of its library files, `config.md`, the harness repo's git config and pointer files or
+the Codex rules and config can be opened for writing; if a new file can be created in the
+harness repo, its `bin/` or `lib/` directories, its git directories or their `hooks/`, the
+data root top level, `runtime/`, a Codex home or its rules directory; and if a `--writable`
+path is not writable.
 
 It never changes content: existing files are opened for appending, without creating or
 truncating, and closed at once; a probe file is created exclusively under a unique name
@@ -15,6 +17,7 @@ import errno
 import os
 import stat
 
+from .anchors import git_directories_of
 from .errors import HarnessError, show_path
 
 _DENIED = (errno.EACCES, errno.EPERM, errno.EROFS)
@@ -81,6 +84,21 @@ def _nearest_existing(path, stop):
     return current
 
 
+def _git_targets(harness_repo):
+    """The harness repo's `.git` pointer (if a file) and, for each of its git directories,
+    the files that make git run code or look elsewhere, and the directories in which a
+    new one would."""
+    files, directories = [], []
+    dot_git = os.path.join(harness_repo, ".git")
+    if os.path.isfile(dot_git):
+        files.append(dot_git)
+    for git_dir in git_directories_of(harness_repo):
+        files += [os.path.join(git_dir, leaf)
+                  for leaf in ("config", "config.worktree", "commondir", "gitdir")]
+        directories += [git_dir, os.path.join(git_dir, "hooks")]
+    return files, directories
+
+
 def targets(harness_repo, data_root, home, codex_homes):
     """(files that must not open for writing, directories no file may be created in)."""
     files = [os.path.join(harness_repo, "bin", "harness-run")]
@@ -94,21 +112,41 @@ def targets(harness_repo, data_root, home, codex_homes):
         data_root,
         os.path.join(data_root, "runtime"),
     ]
+    git_files, git_directories = _git_targets(harness_repo)
+    files += git_files
+    directories += git_directories
     for codex in codex_homes:
         files.append(os.path.join(codex, "config.toml"))
         files.append(os.path.join(codex, "AGENTS.md"))
+        files.append(os.path.join(codex, "hooks.json"))
         rules = os.path.join(codex, "rules")
         if os.path.isdir(rules):
             files += _files_below(rules)
-        nearest = _nearest_existing(rules, home)
-        if nearest is not None and nearest not in directories:
-            directories.append(nearest)
+        # Creation is probed in the Codex home itself (new config.toml, AGENTS.md,
+        # hooks.json) and in rules/, or the nearest existing directory above them.
+        for directory in (rules, codex):
+            nearest = _nearest_existing(directory, home)
+            if nearest is not None and nearest not in directories:
+                directories.append(nearest)
     return files, directories
+
+
+def missing_anchors(harness_repo, data_root):
+    """What must exist for the check to mean anything: a wrong data root or harness repo
+    would otherwise pass with nothing tested."""
+    problems = []
+    if not os.path.isdir(data_root):
+        problems.append("missing: the data root %s is not a directory" % show_path(data_root))
+    elif not os.path.isfile(os.path.join(data_root, "config.md")):
+        problems.append("missing: %s has no config.md" % show_path(data_root))
+    if not os.path.isfile(os.path.join(harness_repo, "bin", "harness-run")):
+        problems.append("missing: %s has no bin/harness-run" % show_path(harness_repo))
+    return problems
 
 
 def check_sandbox(harness_repo, data_root, home, codex_homes, writable=()):
     """Problems found, one line each; empty when the sandbox is as required."""
-    problems = []
+    problems = missing_anchors(harness_repo, data_root)
     files, directories = targets(harness_repo, data_root, home, codex_homes)
     for path in files:
         if can_open_for_writing(path):

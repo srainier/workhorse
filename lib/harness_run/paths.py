@@ -10,7 +10,7 @@ import os
 import re
 import stat
 
-from .errors import HarnessError, show_path
+from .errors import LaunchRefusal, show_path
 
 # Characters allowed in a path that goes into a CLI command: in a Claude `Edit(...)` rule
 # (a glob, inside a comma- or space-separated tool list), the sandbox JSON and a TOML key.
@@ -73,13 +73,13 @@ def check_safe(path, what):
     """Refuse a path the launcher would put into a command if it has characters that a
     CLI could read as more than one path (spec section 9.6, brief values)."""
     if not isinstance(path, str) or not _SAFE_PATH.fullmatch(path) or "//" in path:
-        raise HarnessError(
+        raise LaunchRefusal(
             "%s %s: has characters the launcher does not put into a command (only letters, "
             "digits and _ . @ + - in each part); rename or move it"
             % (what, show_path(path))
         )
     if any(part in (".", "..") for part in path.split("/")):
-        raise HarnessError("%s %s: has a . or .. part" % (what, show_path(path)))
+        raise LaunchRefusal("%s %s: has a . or .. part" % (what, show_path(path)))
     return path
 
 

@@ -31,8 +31,10 @@ def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
     brief = briefs.load_brief(data_root, brief_path, args.data_root)
     cli = anchors.find_cli(brief.provider, clis[brief.provider], entries,
                            args.no_path_lookup, data_root, temps)
-    # No writable root may contain any CLI this launcher could run, for either provider.
-    cli_paths = [cli.given, cli.real]
+    # No writable root may contain any CLI this launcher could run, for either provider,
+    # a link on the way to it or its interpreter, or overlap the install they live in.
+    path_dirs = entries if not args.no_path_lookup else anchors.SYSTEM_PATH
+    cli_paths, cli_trees = anchors.cli_trust(cli, home, path_dirs)
     for provider in anchors.CLI_NAMES:
         if provider == brief.provider:
             continue
@@ -41,9 +43,11 @@ def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
                                      args.no_path_lookup, data_root, temps)
         except HarnessError:
             continue
-        cli_paths += [other.given, other.real]
-    path_dirs = entries if not args.no_path_lookup else anchors.SYSTEM_PATH
-    protected = roots.system_protected(home, launcher, data_root, temps, cli_paths, path_dirs)
+        files, trees = anchors.cli_trust(other, home, path_dirs)
+        cli_paths += [f for f in files if f not in cli_paths]
+        cli_trees += [t for t in trees if t not in cli_trees]
+    protected = roots.system_protected(home, launcher, data_root, temps, cli_paths, path_dirs,
+                                       cli_trees, anchors.config_paths(data_root))
     env = anchors.cli_environment(anchors.cli_path_value(entries, args.no_path_lookup), environ)
     template = commands.read_prompt_template(harness_repo)
     return commands.build_plan(brief, cli, env, protected, harness_path, template, run_id)

@@ -330,6 +330,136 @@ def find_cli(provider, configured, entries, no_path_lookup, data_root, temps):
     return Cli(provider, given, real)
 
 
+MAX_LINK_HOPS = 40
+_SHEBANG_BYTES = 256
+
+
+def link_chain(path):
+    """Every symlink met while resolving the absolute `path`, component by component, in
+    the order met (a link's own target may hold further links). Missing components end the
+    walk. Too many hops is a refusal, as for `realpath`."""
+    links = []
+    pending = [p for p in path.split("/") if p]
+    current = "/"
+    hops = 0
+    while pending:
+        part = pending.pop(0)
+        if part == ".":
+            continue
+        if part == "..":
+            current = os.path.dirname(current)
+            continue
+        candidate = os.path.join(current, part)
+        try:
+            st = os.lstat(candidate)
+        except OSError:
+            break
+        if not stat.S_ISLNK(st.st_mode):
+            current = candidate
+            continue
+        hops += 1
+        if hops > MAX_LINK_HOPS:
+            raise LaunchRefusal("%s: too many symbolic links" % show_path(path))
+        if candidate not in links:
+            links.append(candidate)
+        target = os.readlink(candidate)
+        if target.startswith("/"):
+            current = "/"
+        pending = [p for p in target.split("/") if p] + pending
+    return links
+
+
+def install_tree(real, home):
+    """The directory a CLI program's install lives in, which no workspace may overlap
+    (spec section 9.6): the outermost enclosing `*.app` bundle, else the parent of a `bin/`
+    directory, else the program's own directory. A tree that is or contains home (`~/bin`,
+    a program directly in home) falls back to the program's directory, and to nothing if
+    that contains home too."""
+    tree = None
+    current = "/"
+    for part in real.split("/")[1:-1]:
+        current = os.path.join(current, part)
+        if part.lower().endswith(".app"):
+            tree = current
+            break
+    if tree is None:
+        parent = os.path.dirname(real)
+        tree = os.path.dirname(parent) if os.path.basename(parent).lower() == "bin" else parent
+    if is_within(home, tree):
+        tree = os.path.dirname(real)
+        if is_within(home, tree):
+            return None
+    return tree
+
+
+def script_interpreter(real, path_entries):
+    """The interpreter a `#!` script names (through `/usr/bin/env <name>`, looked up in
+    the CLI's PATH), or None. Only read, never run."""
+    try:
+        fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        head = os.read(fd, _SHEBANG_BYTES)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if not head.startswith(b"#!"):
+        return None
+    try:
+        words = head[2:].split(b"\n", 1)[0].decode("utf-8").split()
+    except UnicodeDecodeError:
+        return None
+    if not words or not os.path.isabs(words[0]):
+        return None
+    if os.path.basename(words[0]) != "env":
+        return words[0]
+    for word in words[1:]:
+        if word.startswith("-") or "=" in word:
+            continue
+        if os.path.isabs(word):
+            return word
+        for entry in path_entries:
+            candidate = os.path.join(entry, word)
+            if _executable_file(candidate):
+                return candidate
+        return None
+    return None
+
+
+def cli_trust(cli, home, path_entries):
+    """What a CLI's run depends on, for the refused-roots rules: (files, trees). `files`
+    holds the configured or found path, every link met resolving it, its target, and the
+    same for a script's interpreter; a root may not contain any of them. `trees` holds
+    their install trees; a workspace may not overlap any of them."""
+    files, trees = [], []
+    programs = [cli.given]
+    interpreter = script_interpreter(cli.real, path_entries)
+    if interpreter is not None:
+        programs.append(interpreter)
+    for program in programs:
+        real = os.path.realpath(program)
+        for path in [program] + link_chain(program) + [real]:
+            if path not in files:
+                files.append(path)
+        tree = install_tree(real, home)
+        if tree is not None and tree not in trees:
+            trees.append(tree)
+    return files, trees
+
+
+def config_paths(data_root):
+    """`config.md`, every link met resolving it, and its target: no root may contain any
+    of them (spec section 9.6)."""
+    path = os.path.join(data_root, "config.md")
+    found = [path]
+    for item in link_chain(path) + [os.path.realpath(path)]:
+        if item not in found:
+            found.append(item)
+    return found
+
+
 def cli_path_value(entries, no_path_lookup):
     """The PATH given to the CLI."""
     return ":".join(SYSTEM_PATH if no_path_lookup else entries)

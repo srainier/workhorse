@@ -45,7 +45,7 @@ class ScratchCase(unittest.TestCase):
         os.mkdir(self.base)
         self.addCleanup(shutil.rmtree, self.base, True)
         self.root = os.path.join(self.base, "data")
-        self.bin = os.path.join(self.base, "bin")
+        self.bin = os.path.join(self.base, "clis", "bin")  # install tree: <base>/clis
         os.makedirs(self.bin)
         self.clis = {}
         for name in ("claude", "codex"):
