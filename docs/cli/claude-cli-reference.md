@@ -2,9 +2,13 @@
 
 Reference for macOS / zsh and Bash · November 27, 2026 · checked against Claude Code 2.1.332
 
-Companion to `codex-cli-reference.md`. Items marked **[tested]** were run on this machine.
-Everything else comes from `claude --help` or the official documentation (section 6) and
-was not run.
+> **`-p` means `--print` here.** In Codex, `-p` is `--profile` (a configuration profile), a
+> completely different option. Never carry `-p` from one CLI's command line to the other.
+
+Companion to `codex-cli-reference.md`. Items marked **[tested]** were run on this machine
+(November 27, 2026; the evidence is in the harness job `20261127-1720-cli-runners`, task
+`001-cli-probe`, `output/evidence/`). Everything else comes from `claude --help`, the
+binary's own strings or the official documentation (section 6), and was not run.
 
 ## 1. Headless execution
 
@@ -56,11 +60,36 @@ Fields seen in the JSON result **[tested]**: `type`, `subtype`, `is_error`, `res
 `is_error: false` although a tool call was denied **[tested]**. Check
 `permission_denials` and verify the expected output file yourself.
 
+**Failures [tested]:** not logged in and unknown model both exit 1 and end with a `result`
+event that has `"is_error": true` but **`"subtype": "success"`**, plus `terminal_reason:
+"api_error"`. Judge success by the exit code and `is_error`, never by `subtype`. The
+preceding `assistant` event carries an `error` category (`authentication_failed`,
+`model_not_found`; the binary also lists `rate_limit`, `overloaded`, `billing_error`,
+`invalid_request`, `server_error`, `max_output_tokens`, `unknown` and others, untested).
+Usage-limit text such as `You've hit your session limit` comes from the binary's strings
+(untested). An invalid `--effort` value is **ignored with a warning on stderr and the run
+succeeds (exit 0)** [tested], so validate efforts before calling.
+
+### Stream events (`--output-format stream-json --verbose`) [tested]
+
+One JSON object per line, written live as the run progresses:
+
+| `type` (`subtype`) | Content |
+|---|---|
+| `system` (`init`) | `cwd`, `tools`, `mcp_servers`, `model`, `permissionMode`, `plugins`, `apiKeySource` |
+| `assistant` | `message.content[]`: `tool_use` (`name`, `input.command`, `input.description`), `text`, `thinking`; `error` on API failures |
+| `user` | `tool_result` (`content`, `is_error`) |
+| `rate_limit_event` | `rate_limit_info` (`status`, `resetsAt`, `rateLimitType`, utilization) |
+| `system` (`task_started`, `task_notification`, `thinking_tokens`) | progress |
+| `result` | last line: `subtype`, `is_error`, `result` (final text), `permission_denials`, `num_turns`, `terminal_reason`, `usage`, `modelUsage` |
+
+`assistant` `tool_use` and `text` make a good one-line "latest activity".
+
 ### Other useful options
 
 | Option | Purpose |
 |---|---|
-| `--model MODEL` | Alias (`fable`, `opus`, `sonnet`, `haiku`) or full model name |
+| `--model MODEL` | Alias (`fable`, `opus`, `sonnet`, `haiku`) or full model name. Without it (and with `--setting-sources ""`) a Pro account ran `claude-sonnet-5-5` **[tested]** |
 | `--effort LEVEL` | `low`, `medium`, `high`, `xhigh`, `max`; availability depends on the model. Omit for the default |
 | `--add-dir DIR` | Additional readable and editable directory |
 | `--output-format` | `text`, `json`, `stream-json` |
@@ -72,9 +101,10 @@ Fields seen in the JSON result **[tested]**: `type`, `subtype`, `is_error`, `res
 | `--no-session-persistence` | Don't save the session |
 | `--session-id UUID` | Choose the session ID up front |
 | `--setting-sources LIST` | Which of `user,project,local` settings to load (`""` for none) |
-| `--settings FILE_OR_JSON` | Extra settings for this run |
+| `--settings FILE_OR_JSON` | Extra settings for this run. Inline JSON works **[tested]**; text that isn't valid JSON is taken as a file path relative to the working directory |
 | `--strict-mcp-config` | Only MCP servers given with `--mcp-config` |
-| `--safe-mode` | Disable CLAUDE.md, skills, plugins, hooks, MCP and other customizations |
+| `--safe-mode` | Disable CLAUDE.md, skills, plugins, hooks, MCP and other customizations. Built-in plugins still load **[tested]** |
+| `--debug-file PATH` | Write a debug log (settings, plugins, hooks, MCP, shell snapshot) |
 | `--bare` | Minimal mode. Needs `ANTHROPIC_API_KEY` or `apiKeyHelper`; a subscription login is not read |
 | `--restricted` | Remove code-running tools and ignore user/project/local settings |
 | `-w`, `--worktree` | Run in a new git worktree |
@@ -146,13 +176,58 @@ the run continues.
 }
 ```
 
-- Writes: the working directory, `--add-dir` directories and the temp directory.
+- Writes: the working directory, `--add-dir` directories, `filesystem.allowWrite` paths
+  and the sandbox's own temp dir `/tmp/claude-<uid>` (set as `TMPDIR` inside the sandbox).
+  The rest of `/tmp`, the outer `$TMPDIR` (`/var/folders/...`), home, `~/.claude` and
+  `~/.claude.json` are not writable **[tested]**.
+- A single file can be listed in `allowWrite`; direct writes and a rename onto it work, its
+  directory stays closed **[tested]**.
+- `filesystem.denyWrite` takes precedence over `allowWrite` **[tested]**.
 - Reads: most of the machine unless denied.
-- Network: only allowed domains, through a local proxy.
-- `git commit` works in an added directory **[tested]**. The documentation says
-  `.git/hooks` and `.git/config` stay write-protected.
-- `allowUnsandboxedCommands: false` stops the retry outside the sandbox.
-- It cannot start inside another Seatbelt sandbox (see section 5).
+- Network: only allowed domains, through a local proxy. With none listed, `curl` is denied
+  **[tested]**.
+- Hard links to files outside the writable paths are refused **[tested]**.
+- A symlinked `allowWrite` root (or one with a symlinked parent) grants nothing, neither
+  the link target nor the original; swapping a root for a symlink mid-run also grants
+  nothing **[tested]**.
+- `git commit` works in an added directory and, in a linked worktree, with
+  `<common>/worktrees/<name>`, `<common>/objects`, `<common>/refs` and `<common>/logs`
+  writable **[tested]**.
+- **`.git/hooks` and `.git/config` are protected only under the working directory.** In a
+  repository granted through `allowWrite` they are writable unless you add them to
+  `denyWrite` **[tested]**. Under the working directory, `.claude/settings.json`,
+  `.claude/settings.local.json`, `.mcp.json`, `.git/hooks` and `.zshrc` are write-protected,
+  but `CLAUDE.md` and new files in `.claude/` are writable **[tested]**.
+- `allowUnsandboxedCommands: false` stops the retry outside the sandbox. A Bash call with
+  `dangerouslyDisableSandbox: true` still runs sandboxed **[tested]**.
+- `failIfUnavailable: true`:
+  - Invalid sandbox settings make the run refuse to start (exit 1, stderr `sandbox required
+    but unavailable: ... failed validation`) **[tested]**. Unknown keys are ignored.
+  - Inside another Seatbelt sandbox, Claude still starts, but every Bash command fails with
+    `sandbox_apply: Operation not permitted` (exit 71) and is not retried unsandboxed
+    **[tested]**.
+- The temp dir can't usefully be closed. `denyWrite` on `/tmp/claude-<uid>` makes every
+  Bash call report an error (Claude's cwd tracking file), and `CLAUDE_CODE_TMPDIR` moves
+  Claude's own state but not the sandbox's `TMPDIR` **[tested]**. Expect all sandboxed runs
+  of one user to share a writable `/tmp/claude-<uid>`.
+- The Bash tool snapshots `~/.zshrc` into every session, sandboxed or not **[tested, debug
+  log]**.
+
+Read-only reviewer with a sandboxed shell (Edit/Write absent, Bash confined by the OS)
+**[tested]**:
+
+```bash
+(cd "$WORKDIR" && claude -p --output-format stream-json --verbose --no-session-persistence \
+  --setting-sources "" --strict-mcp-config \
+  --permission-mode dontAsk --tools Read,Grep,Glob,Bash --allowedTools Read Grep Glob Bash \
+  --settings '{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false}}' \
+  < "$PROMPT" > events.jsonl)
+```
+
+It can run `git -C "$REPO" diff|log|show` and read files, but can't write the repository,
+including through `git diff --output=` or `git commit`. Only the working directory and
+`/tmp/claude-<uid>` stay writable. A control run with `"enabled": false` performed every one
+of those writes, so the sandbox is what stops them.
 
 ### Reusable profiles
 
@@ -208,17 +283,24 @@ REPORT="$HOME/reviews/review.md"
   < "$PROMPT" > "$REPORT" 2> "$REPORT.log")
 ```
 
-Without a shell the reviewer cannot run `git diff`; put the diff in the prompt, or add a
-sandboxed shell. The review prompt in the Codex reference works unchanged.
+Without a shell the reviewer cannot run `git diff`; put the diff in the prompt, or use the
+sandboxed-shell reviewer in section 2 **[tested]**. The review prompt in the Codex
+reference works unchanged.
 
 ## 5. Safety and operational caveats
 
 - `--add-dir` and the working directory are not read boundaries.
 - Without `--setting-sources`, `--strict-mcp-config` or `--safe-mode`, a headless run
   inherits your hooks, plugins and MCP servers.
+- With `--setting-sources "" --strict-mcp-config`, planted `CLAUDE.md`, `AGENTS.md`,
+  `.claude/settings.json` hooks and `.mcp.json` servers in the working directory, a job
+  directory or a repository read by path were not loaded and did not run **[tested]**.
+  Built-in plugins (`cc-plugin-agents-md`, `-telemetry`, `-privacy`,
+  `-plugin-authoring`, `-easel`) still load; `--safe-mode` drops only `easel`
+  **[tested]**. claude.ai connectors are fetched but not attached (`mcp_servers: []`).
 - macOS does not allow one Seatbelt sandbox inside another **[tested with
-  `sandbox-exec`]**. So expect a Claude run with its own sandbox to fail inside a Codex
-  sandbox (that exact pairing was not run).
+  `sandbox-exec`]**. A Claude run with its own sandbox inside a Codex sandbox starts, but
+  its sandboxed Bash commands fail (exit 71) **[tested]**.
 - Inside Codex's `workspace-write` sandbox with network off, `claude` reports that it is
   not logged in. With network on it works **[tested]**.
 - Avoid `--dangerously-skip-permissions` outside an isolated environment.

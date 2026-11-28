@@ -1,6 +1,16 @@
 # Codex CLI: autonomous execution and permission profiles
 
-Reference for macOS / zsh and Bash · November 26, 2026
+Reference for macOS / zsh and Bash · November 26, 2026 · checked against Codex CLI
+0.171.0-alpha.13.2 on November 27, 2026
+
+> **`-p` means `--profile` here** (layer `$CODEX_HOME/<name>.config.toml` on the user
+> config). In Claude Code, `-p` is `--print` (headless mode), a completely different option.
+> Codex also has `-P`, `--permission-profile` (on `codex sandbox`; `codex exec` has no `-P`).
+> Never carry `-p` from one CLI's command line to the other.
+
+Items marked **[tested]** were run on this machine (evidence in the harness job
+`20261127-1720-cli-runners`, task `001-cli-probe`, `output/evidence/`). Section 7 collects
+the tested behavior. The rest comes from `--help`, the binary's strings or the documentation.
 
 ## 1. Headless execution
 
@@ -20,6 +30,8 @@ codex --ask-for-approval never exec \
 ```
 
 The `-` reads standard input. `-C` sets the working directory; it does not confine all reads to that directory. Use absolute paths for scripts and artifacts to avoid ambiguity.
+
+`-a` / `--ask-for-approval` is a top-level option: it goes **before** `exec` **[tested]**. `-s` and `-m` work both before `exec` and on it.
 
 ### Capture results
 
@@ -51,8 +63,13 @@ codex exec --output-schema schema.json -o result.json - < prompt.md
 | `-C DIR` | Working directory |
 | `--skip-git-repo-check` | Permit execution outside a Git repository, when intended |
 | `--json` | JSONL execution events |
-| `-o FILE` | Final response output file |
+| `-o FILE` | Final response output file. Written by the CLI, so it works outside every writable root **[tested]** |
 | `--output-schema FILE` | Structured final response |
+| `--ignore-user-config` | Don't load `$CODEX_HOME/config.toml` (model, MCP servers, plugins); auth still works **[tested]** |
+| `--ignore-rules` | Don't load user or project execpolicy `.rules` files |
+| `--ephemeral` | Don't persist session files |
+| `--add-dir DIR` | Extra writable directory |
+| `--trust` | Save trust for this project in the user config (persists) |
 
 ```bash
 # Resume the most recent headless session
@@ -245,4 +262,141 @@ codex exec resume --help
 codex mcp list
 ```
 
-The examples use current published documentation and illustrative paths/profile names. They have not been executed against your installed Codex version or existing configuration. Verify version-dependent settings before relying on them for unattended work.
+The examples in sections 1-6 use current published documentation and illustrative paths/profile names. Except where marked **[tested]**, they have not been executed against your installed Codex version or existing configuration. Verify version-dependent settings before relying on them for unattended work.
+
+## 7. Tested behavior (Codex CLI 0.171.0-alpha.13.2, November 27, 2026)
+
+### `codex sandbox` (no model call)
+
+- `codex sandbox [-c ...] -- CMD...` runs a command under Seatbelt. **[tested]**
+- `-C DIR` requires `--permission-profile`; `cd` first instead. **[tested]**
+- It **ignores `sandbox_mode` from `config.toml`** and defaults to read-only. Pass `-c
+  'sandbox_mode="workspace-write"'`. It does apply `writable_roots` from the user config.
+  **[tested]**
+- `-P NAME` with `-c 'permissions.NAME.filesystem={...}'` applies a permission profile.
+  **[tested]**
+- A real `codex exec` session enforced exactly what `codex sandbox` showed for the same
+  settings. **[tested]**
+
+### Sandbox modes
+
+- **`read-only`.** Every write is denied: files, `git diff --output=`, `git commit`,
+  renames, symlinks, hard links, `/tmp`, `$TMPDIR`, `~/.codex`. `git diff`, `log` and
+  `show` work. **[tested]**
+- **`workspace-write` defaults.** Writable: the working directory, `writable_roots` /
+  `--add-dir`, `/tmp` and `$TMPDIR`. Not writable: home, `~/.codex`, anything else.
+  **[tested]**
+  - `.git` and `.codex` directly under a writable root are kept read-only. `git commit`
+    fails on `.git/index.lock` until `<repo>/.git` is a writable root of its own.
+    **[tested]**
+  - A linked worktree also needs `<common>/worktrees/<name>`, `<common>/objects`,
+    `<common>/refs` and `<common>/logs`. **[tested]**
+  - With `<repo>/.git` granted, `.git/hooks` and `.git/config` are writable. **[tested]**
+  - `-c sandbox_workspace_write.exclude_tmpdir_env_var=true -c
+    sandbox_workspace_write.exclude_slash_tmp=true` removes temp write access.
+    **[tested]**
+  - `-c sandbox_workspace_write.network_access=false` (the default) blocks network.
+    **[tested]**
+  - A single file can be a writable root: direct writes and renames onto it work, its
+    directory stays closed. **[tested]**
+  - `-c 'sandbox_workspace_write.writable_roots=[]'` on the command line removes roots set
+    in the user config and in trusted project config. **[tested]**
+- **Symlinked writable roots** (the root, or any parent component) are refused at start:
+  `failed to prepare Seatbelt sandbox: writable root ... contains symlink component ...;
+  symlinked writable roots are not supported.` Swapping a root for a symlink mid-run grants
+  nothing. **[tested]**
+- **Hard links** to files outside the writable roots are refused. A symlink can be created
+  in a writable root, but writing through it to a protected file is denied. **[tested]**
+
+### Permission profiles (newer than `sandbox_mode`)
+
+```bash
+codex -a never exec --ignore-user-config \
+  -c 'default_permissions="work"' \
+  -c 'permissions.work.filesystem={":minimal"="read","/"="read","/abs/repo"="write","/abs/repo/.git"="write","/abs/repo/.git/hooks"="read","/abs/repo/.git/config"="read"}' \
+  -C /abs/workdir -o /abs/out.md - < prompt.md
+```
+
+- Access values are `read`, `write` and `deny`. `deny` also blocks **reads**, which breaks
+  git when used on `.git/config`; use `read` to make a path read-only inside a write area.
+  **[tested]**
+- `.git` under a `write` path is still protected unless listed itself. Temp is not writable
+  unless granted. **[tested]**
+- Works with `codex exec` (via `-c default_permissions`) and with `--ignore-user-config`.
+  Shell commands and `apply_patch` both follow it. **[tested]**
+- Special paths seen in the binary: `:minimal`, `:project_roots`, `:tmpdir`, `:slash_tmp`.
+
+### Project configuration and trust
+
+- `<dir>/.codex/config.toml` loads only when the directory is trusted
+  (`[projects."<dir>"] trust_level = "trusted"` in the user config). Untrusted runs print
+  `warning: Untrusted project-local configuration is disabled`. **[tested]**
+- `AGENTS.md` in the working directory **is** read even with `--ignore-user-config`.
+  `AGENTS.md` in other directories that are read by path is not. **[tested]**
+- In `workspace-write`, `.codex/` at the working directory can't be created, changed or
+  renamed. A nested `<cwd>/<sub>/.codex/` can. **[tested]**
+
+### Events (`exec --json`) **[tested]**
+
+| `type` | Content |
+|---|---|
+| `thread.started` | `thread_id` |
+| `turn.started` | |
+| `item.started` / `item.completed` | `item.type`: `agent_message` (`text`), `command_execution` (`command`, `aggregated_output`, `exit_code`, `status`), `file_change` (`changes[{path,kind}]`), `error` (`message`) |
+| `error` | `message` (for example `Reconnecting... 2/5 (unexpected status 401 ...)`) |
+| `turn.completed` | `usage` |
+| `turn.failed` | `error.message` |
+
+- Events arrive live.
+- Commands run as `/bin/zsh -lc '<cmd>'` (a login shell).
+- **A command or patch refused by the sandbox or approval settings produces no item
+  event.** A rejected patch is logged on stderr only (`patch rejected: writing outside of
+  the project`).
+- The final message is the last `agent_message`, and the `-o` file.
+
+### Failures **[tested]**
+
+- Not logged in (empty `CODEX_HOME`): repeated `error` events with `401 Unauthorized`, then
+  exit 1.
+- Unknown model: `turn.failed` (`The '<m>' model is not supported when using Codex with a
+  ChatGPT account.`), exit 1.
+- Invalid effort: `turn.failed` with `invalid_request_error`, exit 1. An effort the API knows
+  but the model doesn't (for example `minimal`) also fails, with the model's supported list.
+- Usage-limit messages from the binary (untested): `You've hit your usage limit. ...`,
+  `usageLimitExceeded`, `rateLimitExceeded`.
+
+### Models and effort
+
+- Without `-m`, and with `--ignore-user-config`, the run used `gpt-6.2-sol` with no effort
+  passed (header: `reasoning effort: none`). The model in `config.toml` was not used.
+  **[tested]**
+- Text mode prints a header on stderr with `model`, `approval`, `sandbox` and `reasoning
+  effort`.
+- Model slugs (from `~/.codex/models_cache.json`): `gpt-6.2-sol`, `gpt-6.2-astra`,
+  `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`,
+  `gpt-5.6-terra`, `gpt-5.6-luna`; hidden `gpt-reserve` and `codex-auto-review`.
+- Efforts `low medium high xhigh max`, and `ultra` on most models; `xhigh` tested.
+
+### Execpolicy rules
+
+```
+prefix_rule(
+    pattern = ["/abs/bin/tool", "start", "--flag", "/abs/value"],
+    decision = "allow",
+    justification = "why",
+)
+```
+
+- `codex execpolicy check --rules FILE TOKENS...` prints the matched rules as JSON.
+  **[tested]**
+- Matching is exact token by token on the prefix. Extra arguments after the prefix still
+  match, including a repeated `--flag other`. **[tested]**
+- These don't match: a relative or basename program (even with
+  `--resolve-host-executables` unless `host_executable()` is defined), `..` paths, a
+  trailing `/`, `VAR=x` or `env VAR=x` prefixes, `bash -lc` wrappers. **[tested]**
+- Live sessions (untested; from the CLI's own instructions):
+  - a matching `allow` rule runs the command **outside** the sandbox;
+  - compound commands are split at `|`, `&&`, `||`, `;`, `(...)` and `$(...)`, and each
+    segment is judged on its own;
+  - commands with redirection, substitution, `FOO=bar` or wildcards are never matched
+    against rules.
