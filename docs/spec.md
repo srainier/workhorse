@@ -760,7 +760,7 @@ no network: the Claude review sandbox denies it (tested); Codex `read-only` is e
 - **Codex:** `codex -a never exec -s read-only --ignore-user-config --ignore-rules
   --ephemeral --skip-git-repo-check --json -c features.apps=false -c features.hooks=false
   -c 'web_search="disabled"' -c features.image_generation=false
-  -C <run>/work -o <run>/private/response.md [-m <model>] [-c 'model_reasoning_effort="<e>"'] -` (prompt on
+  -c features.plugins=false -C <run>/work -o <run>/private/response.md [-m <model>] [-c 'model_reasoning_effort="<e>"'] -` (prompt on
   stdin; `-a` goes before `exec`). Enforced by Seatbelt.
 - **Claude:** from `<run>/work`: `claude -p --output-format stream-json --verbose
   --no-session-persistence --setting-sources "" --strict-mcp-config --permission-mode
@@ -837,7 +837,7 @@ JSON is built by code and passed inline (malformed JSON is taken as a file path)
 **Codex:** `codex -a never exec --ignore-user-config --ignore-rules --ephemeral
 --skip-git-repo-check --json -c features.apps=false -c features.hooks=false -c
 'web_search="disabled"' -c features.image_generation=false -c
-'default_permissions="harness"' -c
+features.plugins=false -c 'default_permissions="harness"' -c
 'permissions.harness.filesystem={":minimal"="read","/"="read","<run>/work"="write",
 <each writable root>="write", <each protected path>="read"}' -C <run>/work -o
 <run>/private/response.md [-m …] [-c …] -`, paths escaped as TOML strings. Protected paths
@@ -867,9 +867,12 @@ servers:
   Both tools are carried out by the model service, so the sandbox's network rules don't
   apply to them: without these settings a real `exec` run with `--ignore-user-config` listed
   `web__run` and `image_gen__imagegen` among its tools, and with them runs listed neither
-  (task 008; the models' own tool lists). Bundled skills, bundled plugin skills and the
-  built-in sub-agent (`collaboration.*`) tools still appear; what a sub-agent may do was
-  not tested.
+  (task 008; the models' own tool lists).
+- And `-c features.plugins=false`: without it a run still listed plugin skills (`pages:*`,
+  `sites:*`, `visualize:*`, `work-pets:*`, `plugin-management`), with it none (task 008).
+  The built-in skills (`imagegen`, `openai-docs`, `skill-creator`, `skill-installer`) and
+  the sub-agent (`collaboration.*`) tools still appear; what a sub-agent may do was not
+  tested.
 
 ### 9.5 Path swaps and the output file
 
@@ -1162,8 +1165,8 @@ writing the run's brief (§7.6, §8.2 step 1).
   scratchpad and background-task files, so the orchestrator reads results only from the
   data root. The Bash tool sources `~/.zshrc`. Built-in plugins and bundled skills load.
 - **Codex residuals:** commands run through `/bin/zsh -lc`. A rejected `apply_patch` or a
-  tool call that cannot start shows only on stderr. Bundled skills, bundled plugin skills
-  and the sub-agent tools load (§9.4).
+  tool call that cannot start shows only on stderr. Built-in skills and the sub-agent
+  tools load (§9.4).
 - **Claude Code orchestrator sandbox:** Seatbelt sandboxes don't nest, so `harness-run
   start` must run outside a Claude Code Bash sandbox (untested; see the README).
 

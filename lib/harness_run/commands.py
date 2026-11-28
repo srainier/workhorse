@@ -56,6 +56,7 @@ CODEX_ISOLATION = (
     # Web search and image generation are the model service's tools: the shell sandbox's
     # network rules don't apply to them.
     "-c", 'web_search="disabled"', "-c", "features.image_generation=false",
+    "-c", "features.plugins=false",
 )
 
 RunPlan = namedtuple(

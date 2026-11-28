@@ -405,6 +405,10 @@ codex -a never exec --ignore-user-config \
   **[tested, from the models' own tool lists]** `codex debug prompt-input` with an empty
   `CODEX_HOME` showed neither tool even without the settings, so it can't check this.
   `collaboration.*` (sub-agent) tools stay listed.
+- With `--ignore-user-config` alone, an `exec` run still listed plugin skills (`pages:*`,
+  `sites:*`, `visualize:*`, `work-pets:*`, `plugin-management`). `-c features.plugins=false`
+  removed them, leaving `imagegen`, `openai-docs`, `skill-creator` and `skill-installer`.
+  **[tested, from the models' own skill lists]**
 - `codex debug prompt-input [-c ...] PROMPT` renders the session context the model would
   see, with no model call. It is useful for checking what loads. It has no `-s` option.
 - **`--disable apps`** (the same as `-c features.apps=false`) removes the app connectors,

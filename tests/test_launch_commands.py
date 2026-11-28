@@ -124,6 +124,7 @@ class EveryProviderAndKind(L.ScratchCase):
                     self.assertIn("features.hooks=false", argv)
                     self.assertIn('web_search="disabled"', argv)
                     self.assertIn("features.image_generation=false", argv)
+                    self.assertIn("features.plugins=false", argv)
                     self.assertEqual(after(argv, "-C"), plan.work_dir)
                     self.assertEqual(argv[-1], "-")
 
