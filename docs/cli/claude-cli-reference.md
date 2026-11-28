@@ -370,6 +370,9 @@ reference works unchanged.
   - Built-in plugins `cc-plugin-agents-md`, `-telemetry`, `-privacy` and
     `-plugin-authoring` always load. `cc-plugin-easel` appeared in some runs and not
     others with the same flags, so its absence is not evidence of what `--safe-mode` does.
+- In `-p` runs with `haiku` the Bash tool refused a foreground `sleep 25` ("Blocked:
+  standalone sleep 25 ...") and suggested a background command, while `sleep 5` and
+  `sleep 6` ran **[observed]**. Where the limit lies was not tested.
 - macOS does not allow one Seatbelt sandbox inside another **[tested with
   `sandbox-exec`]**. A Claude run with its own sandbox inside a Codex sandbox starts, but
   its sandboxed Bash commands fail (exit 71) **[tested]**.

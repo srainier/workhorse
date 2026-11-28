@@ -752,8 +752,8 @@ Enforcement applies to **CLI runs**. Native runs are bound by instructions only 
 
 Review and decide runs can read everything their sandbox allows, and run `git -C <path>
 diff|log|show` on both providers. Work runs have network off. Review and decide runs need
-no network: the Claude review sandbox denies it (tested); Codex `read-only` is expected to
-(untested).
+no network: both sandboxes deny it to shell commands (Claude: a real review run; Codex:
+`read-only` under `codex sandbox`; task 008).
 
 ### 9.2 Review and decide commands
 

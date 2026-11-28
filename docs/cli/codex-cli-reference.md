@@ -405,7 +405,10 @@ codex -a never exec --ignore-user-config \
   **[tested, from the models' own tool lists]** `codex debug prompt-input` with an empty
   `CODEX_HOME` showed neither tool even without the settings, so it can't check this.
   `collaboration.*` (sub-agent) tools stay listed.
-- With `--ignore-user-config` alone, an `exec` run still listed plugin skills (`pages:*`,
+- Shell commands in a `read-only` sandbox have no network (checked with `codex sandbox -c
+  'sandbox_mode="read-only"'`). There, `/usr/bin/git` still works but prints `xcrun` cache
+  and `xcodebuild` warnings, because it can't write temporary directories. **[tested]**
+- With `--ignore-user-config` (apps and hooks off too), an `exec` run still listed plugin skills (`pages:*`,
   `sites:*`, `visualize:*`, `work-pets:*`, `plugin-management`). `-c features.plugins=false`
   removed them, leaving `imagegen`, `openai-docs`, `skill-creator` and `skill-installer`.
   **[tested, from the models' own skill lists]**
