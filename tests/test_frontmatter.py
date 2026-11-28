@@ -25,11 +25,11 @@ class SubsetTest(unittest.TestCase):
         self.check(
             "a: text with spaces\nb: 12\nc: -3\nd: null\ne: ~\nf:\ng: true\nh: False\n"
             "i: 2026-11-25T14:35\nj: opus[1m]\nk: builtin:reviewer\nl: e2db53b\n"
-            "m: <git commit of the repo>\nn: a#b\no: 0\np: 001-example\nq: 2026-11-25\n",
+            "m: <git commit of the repo>\nr: a#b\no: 0\np: 001-example\nq: 2026-11-25\n",
             {"a": "text with spaces", "b": 12, "c": -3, "d": None, "e": None, "f": None,
              "g": True, "h": False, "i": "2026-11-25T14:35", "j": "opus[1m]",
              "k": "builtin:reviewer", "l": "e2db53b", "m": "<git commit of the repo>",
-             "n": "a#b", "o": 0, "p": "001-example", "q": "2026-11-25"},
+             "r": "a#b", "o": 0, "p": "001-example", "q": "2026-11-25"},
         )
 
     def test_quoted(self):
@@ -201,6 +201,8 @@ class RejectTest(unittest.TestCase):
         "sexagesimal": "a: 1:30",
         "yes": "a: yes",
         "off": "a: off",
+        "single letter y": "a: y",
+        "single letter n key": "n: 1",
         "huge int": "a: " + "9" * 40,
         "indent indicator": "a: |2\n    x",
         "bad block header": "a: |x\n  y",

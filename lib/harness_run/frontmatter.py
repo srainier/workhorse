@@ -6,8 +6,10 @@ integers, plain strings, and literal (|) and folded (>) block strings with - or 
 
 Everything else is a FrontmatterError. The rule is that a document this parser accepts means
 the same as it would to a YAML parser; where YAML parsers disagree or would produce a type
-the harness has no use for (floats, hex, yes/no, ...), the document is rejected. The one
-documented difference: dates and times stay strings.
+the harness has no use for (floats, hex, yes/no, ...), the document is rejected. Two
+documented differences: dates and times stay strings; and an unquoted value inside [ ] or
+{ } with a ":" or "?" after its first character (such as ws:api) is the string, as in
+YAML 1.2, although some older parsers refuse it. Text is read as ending in a line break.
 
 The input may be hostile (a sandboxed orchestrator writes these files), so size and nesting
 are bounded and parsing is linear in the input for the bounded depth.
@@ -36,7 +38,7 @@ _BOOLS = {
     "false": False, "False": False, "FALSE": False,
 }
 _AMBIGUOUS_WORDS = frozenset(
-    "yes Yes YES no No NO on On ON off Off OFF = <<".split()
+    "yes Yes YES no No NO on On ON off Off OFF y Y n N = <<".split()
 )
 _INT = re.compile(r"[-+]?(?:0|[1-9][0-9]*)")
 # Things some YAML version reads as a number although they are not plain decimal integers.
