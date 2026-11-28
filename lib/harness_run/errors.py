@@ -8,6 +8,22 @@ class HarnessError(Exception):
     """Invalid input. The message is one line, fit to print as it is."""
 
 
+class LaunchRefusal(HarnessError):
+    """The launcher refuses to start a CLI run (spec sections 8.1, 9.6, 10.2).
+
+    `category` is the failure category to record: `refused`, or `missing-binary` when the
+    CLI is not configured, not found or not executable."""
+
+    def __init__(self, message, category="refused"):
+        super().__init__(message)
+        self.category = category
+
+
+class AlreadyExists(HarnessError):
+    """The brief's output file or `<name>.cli/` already exists: `start` reports `exists`
+    and writes nothing for that brief (spec section 8.1)."""
+
+
 def _escape(text):
     return "".join(
         c if " " <= c <= "~" else c.encode("unicode_escape").decode("ascii") for c in text

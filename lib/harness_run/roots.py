@@ -1,0 +1,126 @@
+"""Refused writable roots (spec section 9.6, plan D6).
+
+`check_root` is a pure check: everything it protects comes in a `Protected`, so tests can
+pass made-up paths. `system_protected` builds the real one.
+"""
+import os
+from collections import namedtuple
+
+from .errors import LaunchRefusal, show_path
+from .paths import is_within, overlaps
+
+# Roles of a writable root. Job roots may lie inside the data root when they are exactly
+# one of the run's own job files; workspace and git roots get the extra refusals.
+JOB = "job file"
+WORK_DIR = "working directory"
+WORKSPACE = "workspace"
+GIT = "git directory"
+
+Protected = namedtuple(
+    "Protected",
+    "home launcher data_root claude_dir codex_dir library temps cli_paths path_dirs",
+)
+
+
+def system_protected(home, launcher, data_root, temps, cli_paths, path_dirs):
+    return Protected(
+        home=home,
+        launcher=tuple(launcher),
+        data_root=data_root,
+        claude_dir=os.path.join(home, ".claude"),
+        codex_dir=os.path.join(home, ".codex"),
+        library=os.path.join(home, "Library"),
+        temps=tuple(temps),
+        cli_paths=tuple(cli_paths),
+        path_dirs=tuple(path_dirs),
+    )
+
+
+def _refuse(role, root, rule, todo):
+    return LaunchRefusal(
+        "%s %s is refused as a writable root: %s; %s" % (role, show_path(root), rule, todo)
+    )
+
+
+def _hidden_under_home(root, home):
+    """Whether `root` is or lies inside a directory `<home>/.<x>`."""
+    current = root
+    while True:
+        above = os.path.dirname(current)
+        if above == current:
+            return None
+        if is_within(above, home) and is_within(home, above):
+            return current if os.path.basename(current).startswith(".") else None
+        current = above
+
+
+def check_root(root, role, protected, allowed=()):
+    """Refuse `root` (realpath-ed) if it may not be granted to a run. `allowed` lists the
+    exact paths inside the data root this run may write (its job files, its `work/`)."""
+    p = protected
+    if is_within(p.home, root):
+        raise _refuse(role, root, "it is or contains your home directory",
+                      "use a directory below home")
+    for path in p.launcher:
+        if overlaps(root, path):
+            raise _refuse(
+                role, root,
+                "it is, contains or lies inside the launcher's repo or git directory %s"
+                % show_path(path),
+                "use a separate clone for the work, or a native Claude work run",
+            )
+    for name, path in (("~/.claude", p.claude_dir), ("~/.codex", p.codex_dir)):
+        if overlaps(root, path):
+            raise _refuse(role, root, "it is, contains or lies inside %s" % name,
+                          "never grant CLI configuration")
+    if is_within(p.data_root, root):
+        raise _refuse(role, root, "it is or contains the data root",
+                      "use a directory outside the data root")
+    if is_within(root, p.data_root):
+        exact = role in (JOB, WORK_DIR) and any(
+            os.path.normcase(root) == os.path.normcase(a) for a in allowed
+        )
+        if not exact:
+            raise _refuse(
+                role, root,
+                "it lies inside the data root and is not one of this run's own job files "
+                "or working directory", "move the workspace out of the data root",
+            )
+    if role not in (WORKSPACE, GIT):
+        return
+    hidden = _hidden_under_home(root, p.home)
+    if hidden is not None:
+        raise _refuse(role, root,
+                      "it is or lies inside the hidden directory %s" % show_path(hidden),
+                      "hidden directories under home hold configuration; move the workspace")
+    if is_within(root, p.library):
+        raise _refuse(role, root, "it is or lies inside ~/Library", "move the workspace")
+    for temp in p.temps:
+        if overlaps(root, temp):
+            raise _refuse(
+                role, root,
+                "it is, contains or lies inside the temporary directory %s, which a "
+                "sandboxed orchestrator can write" % show_path(temp),
+                "move the workspace out of temporary directories",
+            )
+    for path in p.cli_paths:
+        if is_within(path, root):
+            raise _refuse(role, root,
+                          "it contains the CLI executable %s" % show_path(path),
+                          "install the CLI elsewhere, or use another workspace")
+    for path in p.path_dirs:
+        if is_within(path, root):
+            raise _refuse(role, root,
+                          "it contains the PATH directory %s" % show_path(path),
+                          "remove that directory from PATH, or use another workspace")
+
+
+def check_cli_outside(cli_paths, roots):
+    """A CLI executable inside a writable root of the run is refused (spec section 9.6)."""
+    for path in cli_paths:
+        for root in roots:
+            if is_within(path, root):
+                raise LaunchRefusal(
+                    "the CLI %s is inside the writable root %s of this run; install it "
+                    "elsewhere" % (show_path(path), show_path(root))
+                )

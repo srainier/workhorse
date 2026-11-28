@@ -2,7 +2,9 @@
 import argparse
 import sys
 
-from . import initroot, locations, resolve
+import os
+
+from . import anchors, initroot, locations, resolve, sandboxcheck
 from .errors import HarnessError, show_path
 from .settings import KINDS, PROVIDERS
 
@@ -105,6 +107,35 @@ def _cmd_init(args, out):
     return EXIT_OK
 
 
+def _add_check_sandbox(commands):
+    parser = commands.add_parser(
+        "check-sandbox",
+        help="fail if this session can write the launcher, config.md or the Codex rules",
+    )
+    parser.add_argument(
+        "--writable", action="append", metavar="PATH", default=None,
+        help="a path that must be writable (repeatable)",
+    )
+    parser.add_argument("--data-root", metavar="PATH")
+    parser.set_defaults(handler=_cmd_check_sandbox)
+
+
+def _cmd_check_sandbox(args, out):
+    root = locations.data_root(args.data_root)
+    home = anchors.home_directory()
+    codex_homes = [os.path.join(home, ".codex")]
+    extra = os.environ.get("CODEX_HOME")
+    if extra and os.path.isabs(extra) and os.path.realpath(extra) not in codex_homes:
+        codex_homes.append(os.path.realpath(extra))
+    problems = sandboxcheck.check_sandbox(
+        locations.HARNESS_REPO, root, home, codex_homes, args.writable or ()
+    )
+    if problems:
+        raise HarnessError("check-sandbox: " + "; ".join(problems))
+    out.write("check-sandbox: ok\n")
+    return EXIT_OK
+
+
 def build_parser():
     parser = _Parser(prog=PROGRAM, description="The harness launcher.")
     commands = parser.add_subparsers(
@@ -112,6 +143,7 @@ def build_parser():
     )
     _add_resolve(commands)
     _add_init(commands)
+    _add_check_sandbox(commands)
     return parser
 
 

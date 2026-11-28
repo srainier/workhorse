@@ -1,0 +1,49 @@
+"""From a `start`/`run` command line to a checked `RunPlan`, one brief at a time.
+
+This is the entry point task 005 calls: `parse_launch_args` once, then `prepare` for each
+brief. Every trust anchor of spec section 9.6 is applied here.
+"""
+import os
+
+from . import anchors, briefs, commands, locations, roots
+from .errors import HarnessError
+
+
+def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
+            run_id=None):
+    """`args` from `anchors.parse_launch_args`. Raises UsageError, LaunchRefusal
+    (with a category), AlreadyExists or HarnessError."""
+    environ = os.environ if environ is None else environ
+    temps = anchors.temp_directories(environ)
+    home = anchors.home_directory()
+    data_root = anchors.check_data_root(
+        args.data_root, temps, anchors.launcher_paths(harness_repo), harness_repo
+    )
+    config = anchors.read_config(data_root)
+    harness_path = anchors.configured_harness_path(config) or harness_repo
+    launcher = anchors.launcher_paths(harness_repo, harness_path)
+    clis = anchors.configured_clis(config)
+    if args.no_path_lookup:
+        entries = ()
+    else:
+        entries = anchors.lookup_entries(environ.get("PATH", ""), data_root, temps)
+
+    brief = briefs.load_brief(data_root, brief_path, args.data_root)
+    cli = anchors.find_cli(brief.provider, clis[brief.provider], entries,
+                           args.no_path_lookup, data_root, temps)
+    # No writable root may contain any CLI this launcher could run, for either provider.
+    cli_paths = [cli.given, cli.real]
+    for provider in anchors.CLI_NAMES:
+        if provider == brief.provider:
+            continue
+        try:
+            other = anchors.find_cli(provider, clis[provider], entries,
+                                     args.no_path_lookup, data_root, temps)
+        except HarnessError:
+            continue
+        cli_paths += [other.given, other.real]
+    path_dirs = entries if not args.no_path_lookup else anchors.SYSTEM_PATH
+    protected = roots.system_protected(home, launcher, data_root, temps, cli_paths, path_dirs)
+    env = anchors.cli_environment(anchors.cli_path_value(entries, args.no_path_lookup), environ)
+    template = commands.read_prompt_template(harness_repo)
+    return commands.build_plan(brief, cli, env, protected, harness_path, template, run_id)
