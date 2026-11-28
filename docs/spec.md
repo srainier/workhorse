@@ -852,7 +852,9 @@ A sandboxed Codex orchestrator must not be able to edit the launcher, its librar
     `/Library/Developer/CommandLineTools/usr/bin/python3`), found by listing that directory,
     not with `xcrun -f` or `which`, which read the same cache. The rules file, the documented
     commands and the orchestrator's invocation all use that path; the orchestrator never
-    starts the command with `/usr/bin/` or `env`. A Codex orchestrator therefore needs both `clis` entries in
+    starts the command with `/usr/bin/` or `env`. How the user records it for the
+    orchestrator (the installed rules file, which the session can read, or the setup
+    instructions) is part of the setup documentation (task 007). A Codex orchestrator therefore needs both `clis` entries in
   `config.md`. The rule also matches extra arguments after the prefix, so the launcher
   refuses a second `--data-root` and unknown options (§8.1).
 - **At every session start** the Codex orchestrator confirms its working directory is
