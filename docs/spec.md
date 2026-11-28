@@ -145,13 +145,14 @@ Each CLI run has a directory beside its brief, named after the output file witho
 | `prompt.md` | The prompt sent on stdin |
 | `events.jsonl` | The CLI's event stream, appended as it arrives |
 | `stderr.log` | The CLI's stderr |
-| `response.md` | The final response (captured runs; also kept for write-mode runs when available) |
+| `response.md` | The final response as the CLI gave it, before any stripping (Claude: `result.result`; Codex: the `-o` file, else its last agent message); written when the CLI ends, for every mode |
 | `status.json` | State and result, written atomically (§11.1) |
-| `lock` | Held by the supervisor while it or its CLI process lives |
+| `lock` | Held by the supervisor while it or its CLI process lives (§8.5) |
 
 A `.cli/` that `start` created for a refused brief holds only `status.json` (§8.1); the
-missing files are expected there, not a sign of corruption. Native runs have no `.cli/`
-directory.
+missing files are expected there, not a sign of corruption. The launcher's temporary files
+(`.status.json.tmp-*`, `.output.md.tmp-*`) live only here and only for an instant; one left
+behind by a killed supervisor means nothing. Native runs have no `.cli/` directory.
 
 ## 4. Names and IDs
 
@@ -547,9 +548,9 @@ interactive use. Subcommands:
 | Subcommand | Purpose | Codex orchestrator |
 |---|---|---|
 | `resolve --job <dir> --task <id> --kind work\|review\|decide --orchestrator claude\|codex [--reviewer <name>] [--work-brief <path>] [--no-native-effort] [--data-root <path>]` | Prints `provider`, `model`, `effort`, `launch`, `launch_reason`, `type_file` as `key: value` lines; non-zero exit and one message naming file and field on error. Used for **every** run, native or CLI. Reads only. | in its sandbox |
-| `start --data-root <path> [--no-path-lookup] <brief>...` | Checks each brief, creates its `<name>.cli/`, detaches a supervisor and returns once it runs. Reports each brief separately as `started`, `refused` or `exists` (below). | outside, through the user's rule (§9.7) |
+| `start --data-root <path> [--no-path-lookup] <brief>...` | Checks each brief, creates its `<name>.cli/`, detaches a supervisor and returns once it runs. Reports each brief separately as `started`, `exists`, `refused` or `failed` (below, §8.5). | outside, through the user's rule (§9.7) |
 | `run --data-root <path> [--no-path-lookup] <brief>` | The same supervision in the foreground, for a runtime that kills detached processes. | outside, through the user's rule |
-| `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed or interrupted and none running; 2: any still running. Reads only. | in its sandbox |
+| `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed, interrupted, not started or an anomaly, and none running; 2: any still running; 3: nothing reported (§8.5). Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
 | `check-sandbox [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable. Changes nothing. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
 | `init [--data-root <path>]` | Creates a data root (§3) including `config.md` and `projects/AGENTS.md`; never overwrites. | run by the user in an ordinary terminal |
@@ -558,7 +559,8 @@ For `start` and `run`, `--data-root` must come right after the subcommand, exact
 second one in any form (`--data-root=…` included), abbreviations and unknown options are
 refused. `--no-path-lookup` disables finding a CLI on `PATH`, so only `clis` is used.
 
-Per brief, `start` (and `run`) has three outcomes:
+Per brief, `start` (and `run`) has four outcomes, printed one line per brief in the order
+given (`<outcome>: <brief>[: <message>]`):
 
 - `started`: `<name>.cli/` was created and the supervisor runs.
 - `exists`: the brief's output file or `<name>.cli/` already exists. `start` writes nothing
@@ -570,9 +572,15 @@ Per brief, `start` (and `run`) has three outcomes:
   (`state: failed`, `category: refused` or `missing-binary`, the message, `log: null`), so
   the refusal is on disk and the brief is `failed`, never `not-started`. If even that can't
   be written, `start` says so and the orchestrator records the message in `halt.detail`.
+  A brief whose own path fails the checks (not below the data root, not at a brief's
+  place, a symlinked directory, no such file) gets nothing written, because the launcher
+  never creates a directory where such a path points: its line says `not recorded`.
+- `failed`: the checks passed and `<name>.cli/` was made, but the CLI could not be started
+  (`status.json`: `state: failed`, category `launch-error`, or `missing-binary` if the CLI
+  vanished). Treated like `refused`.
 
 The `.cli/` directory is the marker that a CLI run was attempted: a brief with `launch: cli`
-and no `.cli/` never ran.
+and no `.cli/` never ran. The details of `start`, `run`, `status` and `wait` are in §8.5.
 
 ### 8.2 Launching a run, step by step
 
@@ -637,6 +645,94 @@ native runs, the launcher for CLI runs. Both variants say that a run cannot ask 
 questions: a run that needs a person's answer halts with `status: halt`,
 `halt_reason: needs-human` and its questions in the body. There is no staging clause,
 because staged writes are not used (§3.1, §9.5).
+
+### 8.5 `start`, `run`, `status` and `wait` in detail
+
+**Exit codes.**
+
+| Subcommand | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+| `start` | every brief `started` or `exists` | any brief `refused` or `failed` | (not used) | nothing was done: bad command line (including every `--data-root` refusal by `parse_launch_args`) or an internal error |
+| `run` | the run succeeded | it failed, was interrupted, refused, or the brief was not recorded | `exists`, and that run is still running elsewhere | as for `start` |
+| `wait`, `status` | every run `succeeded` | any run not `succeeded` (and none `running`) | any run `running` | nothing was reported: bad command line or an internal error |
+
+`wait` and `status` never return 1 or 2 for a usage error, so an orchestrator looping on
+exit code 2 cannot loop on a typo.
+
+**Report format.** `status`, `wait` and `run` (after its outcome line) print one block per
+brief, blocks separated by a blank line, each line `key: value` on one line (control
+characters removed, long values truncated, `null` when empty):
+
+```
+run: <brief path>
+state: running | succeeded | failed | interrupted | not-started | anomaly
+provider: claude | codex | null
+activity: <YYYY-MM-DDTHH:MM:SS> <summary> | null
+category: <failure category, §10.2> | null
+message: <one line> | null
+log: <the .cli/events.jsonl path> | null
+```
+
+`not-started` (no `.cli/`, no output) and `anomaly` (an output but no `.cli/`, or a `.cli`
+that is not a directory: §11.1, anomalies) count as not succeeded and are never waited for.
+
+**What `start` does, per brief, in this order:** check the brief's path and open its
+directory without following links (else `refused`, not recorded); `exists` if the output
+or `<name>.cli/` is there; check everything (`refused` on any refusal, recorded); create
+`<name>.cli/` fresh (`mkdir`, so two `start`s of one brief cannot both proceed) and hold its
+descriptor; create `lock` and take it; write `status.json` (`running`), `command.txt`,
+`prompt.md`, and create `events.jsonl` and `stderr.log`; create the run directories (§3.1)
+and run the final swap check (task 004); then fork the supervisor. The supervisor calls
+`setsid`, forks again, puts its standard streams on `/dev/null` (so the calling shell sees
+`start` end), closes every other inherited descriptor, starts the CLI and tells `start`
+through a pipe. `start` prints `started` only once the CLI process exists (after 30 s
+without word it prints `started` with a note to check `status`). The detached supervisor is
+a fork of `start`, so it uses exactly the `--data-root`, checks and command that `start`
+made; nothing is re-read or re-checked by path. `run` does the same, without forking, and
+prints the report at the end.
+
+**The supervisor.**
+
+- The CLI runs in a new session and process group, from `work/`, with the environment and
+  argv of §9.2-§9.6, stdin the prompt (through a pipe), stdout read by the supervisor and
+  stderr written straight to `stderr.log`. It inherits no descriptor of the launcher but its
+  own hold on the lock.
+- stdout is appended to `events.jsonl` as it arrives and read line by line (§12.3).
+  Malformed lines, events of unknown shape and lines over 8 MiB are logged and ignored; a
+  final result too large to read fails the run (`crash`). `events.jsonl` stops growing at
+  1 GiB.
+- `activity` in `status.json` is rewritten at most twice a second while it changes.
+- When the CLI exits, the supervisor sends `SIGTERM` to what is left of its process group,
+  then `SIGKILL` after 2 seconds, then decides the result (below), writes the final
+  `status.json`, and only then lets go of the lock. A `SIGTERM` to the supervisor (or
+  `SIGINT`/`SIGHUP` to a foreground `run`) is passed to the CLI's group, and the run fails
+  as `crash`.
+- **Liveness.** `lock` is held with `flock(LOCK_SH)` through two separate open file
+  descriptions: the supervisor's, and one the CLI process inherits. So it is held while the
+  supervisor or the CLI (or any process the CLI started that still has it) lives, a killed
+  supervisor does not make a running CLI look interrupted, and the CLI cannot release the
+  supervisor's hold. Readers test it with `LOCK_EX | LOCK_NB` on a read-only descriptor
+  (this works inside a Codex read-only sandbox; tested). PIDs in `status.json` are for
+  people and tests, never for liveness.
+- **Deciding the result.** Success needs all three: exit 0; the stream's last event is the
+  CLI's success result (Claude `result` with `is_error: false`; Codex `turn.completed`,
+  with no `turn.failed` after it); and a valid output (§6.1). For `return` mode the
+  response is stripped (§6.1), checked, written to a temporary file in `.cli/` and linked
+  into place under the output's name, which fails if anything (a planted link included) is
+  there; the temporary name is then removed. For `write` mode the run's output file is
+  checked with `lstat` and read without following links. Exit 0 with no success result is
+  `crash` ("the stream did not end in the CLI's success result"); a successful process and
+  stream with a missing or invalid output is `invalid-output`; otherwise the category comes
+  from §10.2. On failure, whatever is at the output path (file, link or directory) is
+  renamed to `<name>.incomplete-<YYYYMMDD-HHMMSS>.md`, never replacing anything (a taken
+  name gets `-2`, `-3`, …), and the message names it. Nothing else is ever done to a run's
+  output: `finished` goes only into `status.json`.
+- **Writing.** Every file the launcher writes is in `<name>.cli/`, `runtime/<run-id>/` or
+  the captured output, written relative to held descriptors with `O_CREAT | O_EXCL |
+  O_NOFOLLOW`. `status.json` is replaced by writing a fresh temporary file and renaming it
+  over the old name, which replaces a planted symlink or hard link as an entry and never
+  writes through it. The orchestrator renaming `<name>.cli/` while a run is live does not
+  redirect any write (tested with links planted at every name the launcher writes).
 
 ## 9. Permissions
 
@@ -1030,7 +1126,15 @@ reason `error` (§10.1). Categories:
 | `launch-error` | The supervisor could not start the CLI |
 | `crash` | Anything else, including unknown errors |
 
-Claude failures are decided on `is_error` and the exit code, never `subtype`. On failure,
+Claude failures are decided on `is_error` and the exit code, never `subtype`; the category
+comes from the assistant event's `error` field (`authentication_failed`, `rate_limit`,
+`model_not_found`, `invalid_request`), else `api_error_status` 429 (usage) or 400/404
+(bad request), else the usage-limit text. Codex categories come from `turn.failed` and
+`error` messages and the stderr tail: a usage or rate-limit text is `usage-limit`, two or
+more `401`/`Unauthorized` errors without a completed turn are `not-logged-in`, a failed turn
+with `invalid_request_error`, `unsupported_value` or "not supported" is `bad-request`.
+Codex `item.completed` items of type `error` (warnings such as "Falling back…") and
+permission denials never fail a run. On failure,
 the launcher renames any output file to `<name>.incomplete-<YYYYMMDD-HHMMSS>.md`, so it is
 never read as a result.
 
@@ -1082,8 +1186,14 @@ latest attempt's latest round).
 
 `status.json` (launcher only) holds at least `state` (`running`, `succeeded`, `failed`),
 `run_id`, `provider`, `started`, `finished`, `exit_code`, `category`, `message`,
-`activity` (`time`, `summary`) and `log`. `status` and `wait` combine it with the lock and
-the output file to report `interrupted` or `failed`. A valid output with `status: halt` or
+`activity` (`time`, `summary`) and `log`; also `kind`, `brief`, `output`, `output_mode`,
+`supervisor_pid`, `cli_pid`, `events` and `ignored_lines`, for people. `status` and `wait`
+combine it with the lock and the output file to report `interrupted` or `failed`: they
+test the lock first and read `status.json` second; a final state (`succeeded`, `failed`)
+holds whatever the lock says (a process the CLI left behind may still hold it), and
+`running`, or no readable `status.json`, is `running` while the lock is held and
+`interrupted` once it is free. When the lock cannot be tested at all, the run is reported
+`running` with a note, never `interrupted`. A valid output with `status: halt` or
 `decision: halt` is a succeeded run that is a halting run (§10.1).
 
 Invalid output is handled the same way for every kind and launch method: a `failed` run with
