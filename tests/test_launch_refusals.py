@@ -111,6 +111,12 @@ class LauncherInterpreter(L.ScratchCase):
                 self.assertRegex(str(caught.exception), "launcher(.s)? Python")
         self.task(workspaces=["other"])
         self.prepare_with(self.brief("work", "codex"), (python, stdlib))
+        # A link to the interpreter, outside its tree, can't be granted either.
+        os.symlink(python, os.path.join(other, "python3"))
+        with self.assertRaises(LaunchRefusal) as caught:
+            self.prepare_with(self.brief("work", "codex"),
+                              (os.path.join(other, "python3"), stdlib))
+        self.assertIn("launcher Python) %s/python3" % other, str(caught.exception))
         # The running interpreter is protected by default.
         self.workspaces = []
         here = os.path.dirname(os.path.realpath(sys.executable))
