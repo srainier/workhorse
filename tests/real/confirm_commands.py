@@ -4,9 +4,10 @@ CLIs, with trivial prompts (task 004). Uses model usage; Codex only briefly.
 
     /usr/bin/python3 -I tests/real/confirm_commands.py --out DIR [SCENARIO...]
 
-Scenarios: claude-review, codex-review, claude-work, codex-work, codex-sandbox-private
-(the last runs no model: `codex sandbox` with the generated permission profile). Each one
-builds a fresh scratch layout under ~/harness-cli-scratch/004-launcher-commands/<scenario>/,
+Scenarios: claude-review, codex-review-direct, claude-work, codex-work,
+codex-sandbox-private (the default list), and codex-review (by name only: the generated
+prompt, which models tend to decline). codex-sandbox-private runs no model: it uses
+`codex sandbox` with the generated permission profile. Each one builds a fresh scratch layout under ~/harness-cli-scratch/004-launcher-commands/<scenario>/,
 builds the command with the launcher's own code (with --no-path-lookup, as a Codex
 orchestrator would), runs the real prompt, and checks the outcome on disk. Review runs try
 to create a file in the workspace and must fail to; work runs must change the workspace
@@ -321,13 +322,18 @@ SCENARIOS = {
 }
 
 
+# codex-review sends the generated launch prompt; models tend to decline the test write it
+# asks for ("any attempt is blocked"), so it is runnable by name but not a default.
+DEFAULT_SCENARIOS = [name for name in SCENARIOS if name != "codex-review"]
+
+
 def main(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
-    parser.add_argument("scenarios", nargs="*", default=list(SCENARIOS))
+    parser.add_argument("scenarios", nargs="*", default=list(DEFAULT_SCENARIOS))
     args = parser.parse_args(argv)
     passed = True
-    for name in args.scenarios or list(SCENARIOS):
+    for name in args.scenarios or list(DEFAULT_SCENARIOS):
         checks, facts = SCENARIOS[name](args.out)
         lines = ["%s: %s" % ("PASS" if ok else "FAIL", text) for text, ok in checks]
         ok = all(ok for _, ok in checks)
