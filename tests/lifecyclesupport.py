@@ -214,7 +214,7 @@ class LifecycleCase(L.ScratchCase):
                 except (OSError, ValueError):
                     pass
         for pid in pids:
-            if pid > 1:
+            if pid > 1 and pid not in (os.getpid(), os.getpgrp()):
                 for kill in (os.killpg, os.kill):
                     try:
                         kill(pid, signal.SIGKILL)

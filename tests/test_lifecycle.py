@@ -682,3 +682,143 @@ class Lifetimes(S.LifecycleCase):
         self.assertEqual((code, found[0]["category"]), (1, "crash"))
         self.assertIn("stopped by signal 15", found[0]["message"])
         self.assertFalse(S.alive(status["cli_pid"]))
+
+
+class PlantedLinks(S.LifecycleCase):
+    """Symlinks and hard links planted at every path the launcher writes, by an orchestrator
+    (here the stand-in, which is not sandboxed) or by the run in work/: nothing outside the
+    run's own files changes, and no link is written through."""
+
+    def setUp(self):
+        super().setUp()
+        self.sentinel = self.write(os.path.join(self.base, "sentinel.md"), REVIEW_OK)
+        self.outside = os.path.join(self.base, "outside")
+        os.mkdir(self.outside)
+
+    def tree(self):
+        """Everything under the scratch base except the run's own files."""
+        found = {}
+        run_names = ("work.", "review.", "decision.")
+        for directory, dirs, files in os.walk(self.base):
+            if directory.startswith(os.path.join(self.root, "runtime")) or \
+                    directory.startswith(self.signals):
+                continue
+            for name in files + [d for d in dirs if os.path.islink(os.path.join(directory, d))]:
+                path = os.path.join(directory, name)
+                in_round = directory in (self.round_dir(), os.path.join(self.round_dir(), "reviews"))
+                if in_round and name.startswith(run_names) and not name.endswith(".brief.md"):
+                    continue
+                if ".cli" in path.split(os.sep)[-2]:
+                    continue
+                st = os.lstat(path)
+                if os.path.islink(path):
+                    content = os.readlink(path)
+                else:
+                    with open(path, "rb") as handle:
+                        content = handle.read()
+                found[path] = (content, st.st_ino, st.st_mtime_ns, st.st_mode)
+        return found
+
+    def test_orchestrator_plants_links_in_cli_and_at_the_output(self):
+        cli = "{cli}"
+        steps = [c_init(),
+                 {"symlink": [self.sentinel, cli + "/status.json"]},
+                 {"symlink": [self.sentinel, cli + "/response.md"]},
+                 {"symlink": [self.sentinel, cli + "/events.jsonl"]},
+                 {"symlink": [self.sentinel, cli + "/.output.md.tmp-000000000000"]},
+                 {"hardlink": [self.sentinel, cli + "/stderr.log"]},
+                 {"symlink": [self.sentinel, "{output}"]},
+                 {"sleep": 0.7},
+                 c_tool("Bash", command="activity after the swap"),
+                 {"sleep": 0.7},
+                 {"stderr": "stderr after the swap\n"}] + \
+            S.claude_success(REVIEW_OK, write=False)[1:]
+        self.scenario({"*": steps})
+        brief = self.brief("review", "claude")
+        before = self.tree()
+        sentinel = S.snapshot(self.sentinel)
+        self.run_fg(brief)
+        self.assertEqual(S.snapshot(self.sentinel)[:3], sentinel[:3])  # nlink: the planted link
+        after = self.tree()
+        self.assertEqual(after.pop(self.sentinel)[:3], before.pop(self.sentinel)[:3])
+        self.assertEqual(after, before)
+        found = self.status(brief)[1][0]
+        # The planted output link made the capture fail: never written through, renamed aside.
+        self.assertEqual((found["state"], found["category"]), ("failed", "invalid-output"))
+        self.assertIn("appeared at the output path", found["message"])
+        cli = self.paths("review")["cli"]
+        self.assertFalse(os.path.islink(os.path.join(cli, "status.json")))
+        aside = [n for n in os.listdir(os.path.join(self.round_dir(), "reviews"))
+                 if n.startswith("review.incomplete-")]
+        self.assertTrue(os.path.islink(os.path.join(self.round_dir(), "reviews", aside[0])))
+
+    def test_orchestrator_plants_a_hard_link_at_the_output(self):
+        steps = [c_init(), {"hardlink": [self.sentinel, "{output}"]}] + \
+            S.claude_success(DECISION_OK, write=False)[1:]
+        self.scenario({"*": steps})
+        brief = self.brief("decide", "claude")
+        sentinel = S.snapshot(self.sentinel)
+        self.run_fg(brief)
+        found = self.status(brief)[1][0]
+        self.assertEqual(found["category"], "invalid-output")
+        snap = S.snapshot(self.sentinel)
+        self.assertEqual(snap[:3], sentinel[:3])  # content, inode, mtime: never written
+
+    def test_links_planted_in_work_change_nothing(self):
+        names = ["status.json", "response.md", "events.jsonl", "output.md", "lock",
+                 "prompt.md", "command.txt", "stderr.log", "work.md"]
+        steps = [{"symlink": [self.sentinel, "{work}/" + n]} for n in names]
+        steps += [{"hardlink": [self.sentinel, "{work}/hard.md"]},
+                  {"symlink": ["{work}/../private", "{work}/private"]},
+                  {"symlink": [self.outside, "{work}/outside"]}]
+        self.scenario({"*": steps + S.codex_success()})
+        brief = self.brief("work", "codex")
+        before = self.tree()
+        sentinel = S.snapshot(self.sentinel)
+        self.run_fg(brief)
+        self.assertEqual(self.status(brief)[1][0]["state"], "succeeded")
+        self.assertEqual(S.snapshot(self.sentinel)[:3], sentinel[:3])
+        after = self.tree()
+        after.pop(self.sentinel)
+        before.pop(self.sentinel)
+        self.assertEqual(after, before)
+        self.assertEqual(os.listdir(self.outside), [])
+
+    def test_codex_o_file_link_is_not_followed(self):
+        steps = x_start() + [{"symlink": [self.sentinel, "{o}"]}, x_message(DECISION_OK), x_done()]
+        self.scenario({"*": steps})
+        brief = self.brief("decide", "codex")
+        self.run_fg(brief)
+        self.assertEqual(self.status(brief)[1][0]["state"], "succeeded")
+        with open(self.paths("decide")["output"]) as handle:
+            self.assertEqual(handle.read(), DECISION_OK)  # the last message, not the link
+
+    def test_planted_before_start(self):
+        brief = self.brief("review", "claude")
+        for target in (self.outside, self.sentinel):
+            for planted in ("cli", "output"):
+                with self.subTest(target=target, planted=planted):
+                    path = self.paths("review")[planted]
+                    os.symlink(target, path)
+                    done = self.start(brief)
+                    self.assertTrue(done.stdout.startswith("exists: "), done.stdout)
+                    os.unlink(path)
+        os.link(self.sentinel, self.paths("review")["output"])
+        self.assertTrue(self.start(brief).stdout.startswith("exists: "))
+        os.unlink(self.paths("review")["output"])
+        self.assertEqual(os.listdir(self.outside), [])
+        # A symlinked runtime/: refused before anything runs.
+        os.symlink(self.outside, os.path.join(self.root, "runtime"))
+        done = self.start(brief)
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(os.listdir(self.outside), [])
+        self.assertEqual(self.status(brief)[1][0]["state"], "failed")
+        # A symlinked round directory: refused, not recorded.
+        os.unlink(os.path.join(self.root, "runtime"))
+        reviews = os.path.join(self.round_dir(), "reviews")
+        os.rename(reviews, os.path.join(self.outside, "reviews"))
+        os.symlink(os.path.join(self.outside, "reviews"), reviews)
+        before = sorted(os.listdir(os.path.join(self.outside, "reviews")))
+        done = self.start(os.path.join(reviews, "review.brief.md"))
+        self.assertIn("not recorded", done.stdout)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.outside, "reviews"))), before)
