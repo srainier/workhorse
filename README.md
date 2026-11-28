@@ -555,9 +555,11 @@ Tested with Claude Code 2.1.332 and a scratch stand-in for that directory:
   `runtime/` (a `.git` inside another run's directory included). It can also add files at
   the top of the data root and above, including the pieces of a bare git repository
   (`HEAD`, `objects/`, `refs/`). Neither CLI started `git` for that shape in one test
-  each, but a `git` command run from below would find it. Code you run from there later
-  runs as you and could change the harness. This includes what your zsh startup files
-  load: see the next section.
+  each, and most `git` calls they made in the other test layout told `git` to ignore such
+  repositories (`safe.bareRepository=explicit`; Claude's `git remote` calls did not). A
+  `git` command you run from below with default settings would find it. Code you run from
+  there later runs as you and could change the harness. This includes what your zsh
+  startup files load: see the next section.
 - **Not tested:** a swap of the real `/tmp/claude-<uid>`, how hard a swap is to time
   against a run the launcher starts (its prompt arrives at once), and links planted inside
   the directory. These denies don't cover a run's own `work/` directory. Claude Code

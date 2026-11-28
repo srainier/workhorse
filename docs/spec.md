@@ -778,7 +778,10 @@ no network: the Claude review sandbox denies it (tested); Codex `read-only` is e
     whether or not it exists. A path that is, contains or lies inside one of the run's own
     writable roots is left out (so a work run, which writes job files, doesn't deny
     `projects/`). Workspaces can't lie in a hidden directory under home or in `~/Library`
-    (§9.6), so an entry under home is left out this way only if the data root is inside it.
+    (§9.6), so an entry under home is left out this way only if the data root is inside it,
+    or if it is a link whose target overlaps one of the run's writable roots (for example
+    `~/.zshrc` linked into a dotfiles repo that is a workspace; the run may then write the
+    target, and the link itself stays denied).
     A denied path containing `*`, `?`, `[`, `]`, `{` or `}` refuses the run.
   - **Denied paths that are never left out (every Claude run).** `.git` in the run's
     directory `runtime/<run-id>/`, in `runtime/`, in the data root and in every directory
@@ -1127,16 +1130,19 @@ writing the run's brief (§7.6, §8.2 step 1).
   absent or limited to root-owned paths; the launcher doesn't check this.
 - **Data root in a git work tree:** if the data root or a directory above it is a git work
   tree, both CLIs run the `/usr/bin/git` shim outside their sandbox at startup, which a
-  planted `xcrun_db` entry redirects (task 004 security review). The user must not set up such
-  a layout; the launcher doesn't refuse an existing one. A Claude run can't create one on
-  the way to a later run's directory, even if its temp grant is redirected (the `.git`
-  entries of §9.2). Observed once per layout with a logging `git` first on `PATH` (Claude
-  Code 2.1.332, Codex CLI 0.171.0-alpha.13.2, review commands): both started `git` at
-  startup with a `.git` at the data root, and neither did with no repo or with a
+  planted `xcrun_db` entry redirects (task 004 security review). The user must not set up
+  such a layout; the launcher doesn't refuse an existing one. A Claude run can't create
+  one on the way to a later run's directory, even if its temp grant is redirected (the
+  `.git` entries of §9.2). Observed once per layout with a logging `git` first on `PATH`
+  (Claude Code 2.1.332, Codex CLI 0.171.0-alpha.13.2, review commands): both started `git`
+  at startup with a `.git` at the data root, and neither did with no repo or with a
   bare-repo shape there (`HEAD`, `objects/`, `refs/`). The bare shape is not denied: a
   redirected run could create it, and `git` itself, run from below by the user or another
   program, would discover it (checked with `rev-parse`). A call by absolute path would not
-  have been seen.
+  have been seen. In the logged calls with a `.git`, Codex passed
+  `safe.bareRepository=explicit` on every one and Claude on all but its two `git remote`
+  calls; with that setting `git` does not pick up a bare repository by walking up. A `git`
+  run with default settings, by the user or a shell prompt for example, does.
 - **A run's own `work/`** is writable by the run and has no `.git` deny of the launcher's.
   No later run starts at or below it. In the swap tests Claude Code refused a write to
   `work/.git/config`, in the controls without the deny list too (its own protection). Other
