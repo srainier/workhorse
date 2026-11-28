@@ -92,9 +92,9 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
   `python3` (§9.7). **Codex:** copy `<python3>`, `<harness>` and `<data root>` character for
   character from the harness rule the user installed under `~/.codex/rules/`; if there is no
   such rule, tell the user setup is incomplete (see the README) and stop. **Claude Code:**
-  use the interpreter the user's setup records; if none is recorded, use whichever of
-  `/Library/Developer/CommandLineTools/usr/bin/python3` or
-  `/Applications/Xcode.app/Contents/Developer/usr/bin/python3` exists (look with `ls`, not
+  use the interpreter the user's setup records; if none is recorded, use the first of
+  these that exists: `/Library/Developer/CommandLineTools/usr/bin/python3`, then
+  `/Applications/Xcode.app/Contents/Developer/usr/bin/python3` (look with `ls`, not
   `xcrun` or `which`); if neither does, ask the user.
 - **They must run outside your sandbox** (CLI runs need the network, and sandboxes don't
   nest).
