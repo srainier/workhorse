@@ -455,12 +455,14 @@ sets provider fields. Values are written `provider / model / effort / launch (re
    round 1 of task `002-x`, `work.brief.md` says `provider: claude, launch: native` and
    `work.md` is valid; `reviews/review.brief.md` says `provider: codex, launch: cli`, its
    `review.cli/status.json` says `running` but no process holds the lock. A Codex
-   orchestrator starts (`--orchestrator codex`). Recovery (§11.2): `status` reports the
+   orchestrator starts (`--orchestrator codex`); the Claude Code session was closed first
+   (§11). Recovery (§11.2): `status` reports the
    review `interrupted`; no earlier `review.brief.superseded-interrupted-*` exists, so it is
    superseded with cause `interrupted` and relaunched. Resolve: provider `other` relative to
    the work brief's `claude` → `codex`; model and effort `default`; codex is now the
    orchestrator's provider, the kind is review, the runtime can pass `default`/`default` →
    `codex / default / default / native (native)`. The new brief lists the superseded run.
+   This rerun is native and so not sandboxed (§9.9); `launch: cli` would make it CLI.
    Round 2's work run (if any) resolves `orchestrator` → `codex`: the job continues on the
    new orchestrator's provider unless a provider is set.
 4. **A review after the work run was switched.** Claude Code orchestrator; config
@@ -568,8 +570,8 @@ and no `.cli/` never ran.
 
 ### 8.2 Launching a run, step by step
 
-Runs are launched in **groups**: the work run alone, all of a round's review runs together,
-or the decision alone.
+Runs are launched in **groups**: the work run alone, the review runs being launched
+together (all of the round's reviewers, or those being rerun), or the decision alone.
 
 1. **Resolve** every run of the group with `harness-run resolve` (`--work-brief` is the
    round's current `work.brief.md`, for reviews). For a native Codex work run with
@@ -578,9 +580,8 @@ or the decision alone.
    halt with `error` and the message (`halt.detail`); never change a provider or setting
    yourself.
 2. **Write the briefs** from `templates/brief.md` with the resolved values, `output_mode`
-   (§8.3) and the run-specific notes, including the superseded-runs note (§11.5). Before
-   creating the task's first attempt directory, the task is already `running` in `job.md`
-   (§13).
+   (§8.3) and the run-specific notes, including the superseded-runs note (§11.5). A task's
+   first brief is written only after the task is `running` in `job.md` (§13).
 3. **Launch:**
    - **Native, Claude Code:** spawn a general-purpose subagent with the prompt (§8.4),
      passing `model` and `effort` only when they are not `default`.
@@ -1044,8 +1045,8 @@ person moves it aside and resumes.
 7. **Classify** each current run of the current round (§11.1):
    - If any is halting (a halt output, `failed`, or `interrupted` at the limit, §11.3), apply
      the halt procedure (§10.1) and stop.
-   - Otherwise supersede each `interrupted` run with cause `interrupted` and write its new
-     brief (§11.3); `succeeded` runs are used.
+   - Otherwise supersede each `interrupted` run with cause `interrupted` (§11.3); its step
+     is relaunched in step 8. `succeeded` runs are used.
 8. **Carry on with the loop**: start `not-started` briefs; launch (§8.2) each step of the
    current round that is due and has no current brief (the rerun of a run superseded in
    step 7, a step whose halting run was superseded before the resume, or the next step);
@@ -1111,6 +1112,42 @@ changes from those runs, finishes or undoes them, records what it found, and inc
 surviving change (also those listed in a superseded `work.md`, which it may read for this)
 in its own `workspace_changes`, so a later retry can undo the whole attempt. The retry rule
 for rejected attempts (§14) is unchanged.
+
+### 11.6 Recovery examples
+
+Each starts a new session on the files described. `T` is a `YYYYMMDD-HHMMSS` time.
+
+1. **Crash during a halt.** Round 2 of `004-x`: `reviews/a.md` says `status: halt`,
+   `needs-human`; `reviews/b.cli/status.json` says `failed`, `usage-limit`. The session wrote
+   `job.md` (`halted`, `halt.superseded`: `b.brief.superseded-failed-T.md`,
+   `a.brief.superseded-halt-T.md`; `halt` filled from `b`), renamed `b.cli/` →
+   `b.cli.superseded-failed-T/` (`b` has no output: the launcher renamed it `.incomplete-`),
+   then died. Step 2: `b.brief.superseded-failed-T.md`
+   doesn't exist, so `b.brief.md` is renamed to it; `a.md`, then `a.brief.md`, are renamed
+   with `halt-T`. Step 3: the job is halted and no resume was asked: report the usage limit
+   and `a`'s questions; stop.
+2. **Crash during an interrupted supersede.** `work.brief.md` (native) is current, and
+   `work.superseded-interrupted-T.md` exists with no `work.brief.superseded-interrupted-T.md`.
+   Step 2 renames `work.brief.md` to it. Step 7 has nothing to classify for `work`; step 8
+   launches the work step again with a brief listing the superseded run. Had the brief not
+   been renamed, the native run would have read as `interrupted` a second time and wrongly
+   used up the rerun.
+3. **Reset.** `job.md` has `003-x: pending` after a halt; `tasks/003-x/attempts/` and
+   `output/` exist. The person asks to resume. Step 3 sets `running`; step 4 renames them to
+   `attempts.reset-T/` and `output.reset-T/`; step 5 leaves `003-x` `pending`. The loop later
+   sets `003-x` `running` and writes `attempts/01/rounds/01/work.brief.md`. `task.md` and its
+   `## Answers` are unchanged.
+4. **Refusal among reviewers.** Both reviewers resolve; both briefs are written; one `start`
+   call reports `a` `started` and `b` `refused` (a workspace path is refused), writing
+   `b.cli/status.json` with `failed`, `refused`. The orchestrator waits until `a` finishes
+   (§10.1 step 1), then halts: `b` is failed, superseded with `failed-T`, `halt.category:
+   refused`, `halt.log: null`; `a`, if it succeeded, stays. On resume, only `b`'s step is
+   launched. Had the session died before halting, the next session finds `b` `failed` and
+   halts the same way; it never restarts `b` as `not-started`.
+5. **Resolve error for the second reviewer.** `resolve` fails for reviewer `b` (a typo in its
+   type). No review brief is written for either reviewer; the job halts with `error`, the
+   message in `halt.detail`, `halt.superseded: []`. On resume, both reviewers are resolved
+   again and launched together.
 
 ## 12. Concurrency, long runs and progress
 
