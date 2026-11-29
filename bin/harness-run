@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -I
+"""The harness launcher. All logic is in lib/harness_run/ (spec section 8.1)."""
+import os
+import sys
+
+# Nothing may be written just by running the launcher: resolve works in a read-only
+# sandbox. -I does not imply -B, so set this before importing anything from lib.
+sys.dont_write_bytecode = True
+
+_REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(_REPO, "lib"))
+
+from harness_run.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -6,9 +6,13 @@ attempt: 1
 round: 1
 reviewer: null                   # reviewer name, for review runs
 type_file: harness:types/worker.md
-model: sonnet
-effort: default
+provider: claude                 # claude | codex (from harness-run resolve)
+model: sonnet                    # default = no model passed
+effort: default                  # default = no effort passed
+launch: native                   # native | cli
+launch_reason: native            # provider-differs | launch-cli | codex-workspace | native-model | native-effort | native
 output: tasks/001-example/attempts/01/rounds/01/work.md
+output_mode: write               # write | return (return = CLI review or decide run)
 started: 2026-11-25T14:35
 ---
 
@@ -22,6 +26,16 @@ started: 2026-11-25T14:35
    - Decider rulings to follow: <path>                      (work runs after a decider)
    - Rejected attempt: read these reasons: <paths>; don't read the rejected output or the
      earlier work.md except its workspace_changes            (retries)
-   - The previous run of this step was interrupted: <path>  (recovery)
+   - Earlier runs of this step were superseded:             (any step that has them)
+     - <brief path> (output <path or none>): <cause>, <halt_reason | decision: halt |
+       failure category>
+     Check the workspaces and the task's output/ for half-made changes from them, finish
+     or undo them, record what you found, and include every surviving change in your
+     workspace_changes. You may read a superseded work.md for its workspace_changes. (work runs)
+     For needs-human: the questions are in <superseded output path>; the answers are under
+     "## Answers" in tasks/001-example/task.md.
    - The question: <what to decide, and which situation>    (decide runs)
-4. Write your output to the `output` path above, last.
+4. Output, by `output_mode`:
+   - `write`: write your output to the `output` path above, last.
+   - `return`: you can't write files. Your final response is the output file, frontmatter
+     first; the harness writes it to the `output` path.

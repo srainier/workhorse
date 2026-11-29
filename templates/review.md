@@ -1,5 +1,6 @@
 ---
-status: complete
+status: complete                 # complete | halt
+halt_reason: null                # plan-flaw | blocked | needs-human (only when halting)
 reviewer: review
 focus: General correctness and quality
 verdict: changes                 # approve | changes | reject

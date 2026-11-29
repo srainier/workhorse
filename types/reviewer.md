@@ -17,7 +17,8 @@ your severities alone, so calibrate carefully.
 
 - `task.md`: the goal and the "done when" criteria are your standard.
 - The work: `tasks/<task-id>/output/` and the workspace changes listed in this round's
-  `work.md`.
+  `work.md`. See changes in a git workspace with `git -C <absolute path> log`, `diff` and
+  `show` (paths are in `project:project.md`); these work in every kind of run.
 - In round 2+: your own review from earlier rounds and the worker's answers in this
   round's `work.md`. Check whether each earlier finding was really fixed. If the worker
   disagreed with a finding, weigh their reasoning; drop the finding if they're right, keep
@@ -26,6 +27,8 @@ your severities alone, so calibrate carefully.
 ## Don't
 
 - Don't fix anything. Don't edit the output or the workspaces.
+- Don't claim to have checked what you couldn't run. A review run may be unable to write
+  anything, so tests that need to write may not run: say so (`harness:docs/runs.md`).
 - Don't read other reviewers' reviews for this round. Reviews are independent.
 
 ## Verdict
@@ -38,7 +41,9 @@ your severities alone, so calibrate carefully.
   - `poor-attempt`: the approach is wrong. Explain what went wrong and what a fresh
     attempt should do differently; a retry reads only your explanation, not the work.
 
-## Write
+## Output
 
-Your review file, following `harness:templates/review.md`. Count findings per severity in
-the frontmatter, and make the counts match the body.
+Your review, following `harness:templates/review.md`. Deliver it as your brief's
+`output_mode` says (`harness:docs/runs.md`): `write` the file, or `return` it as your final
+response without writing anything. Count findings per severity in the frontmatter, and make
+the counts match the body.

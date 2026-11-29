@@ -11,7 +11,8 @@ You review a draft plan in `tasks/000-plan/output/`. Once approved, the plan is 
 for the whole job, and no person approves it after you, so you are the last check.
 
 Follow the `reviewer` type's instructions (`harness:types/reviewer.md`) for how to write
-your review and use severities. Read `harness:docs/severity.md`.
+your review, deliver it (`write` or `return`) and use severities. Read
+`harness:docs/severity.md`.
 
 ## Check
 
@@ -29,6 +30,25 @@ your review and use severities. Read `harness:docs/severity.md`.
    reviewers where the risk is obvious are high.
 6. **Workspace safety.** Tasks that change the same files without an ordering between
    them are critical.
+7. **Provider and launch fields** (`harness:docs/spec.md` §7.2-§7.6), in `plan.md` and
+   every task file. Any of these is critical (all but the last stop the job when the run is
+   resolved):
+   - `provider` other than `claude`, `codex` or `orchestrator` on a task (`other` and
+     `same` are only for reviews); in a reviewer entry those or `other`, `same`.
+   - `review_provider` other than `other`, `same`, `claude`, `codex`, or placed in a
+     reviewer entry. `launch` other than `auto`, `native`, `cli`.
+   - A flat `model` that is neither a Claude alias or `claude-*` name, a Codex name
+     (`gpt-*`, `codex-*`, `o<digit>*`) nor `default`; an effort valid for neither provider.
+   - A `claude:` or `codex:` block that isn't a map of `model`/`effort`, names the other
+     provider's model, or has an effort its provider doesn't accept.
+   - A field in `plan.md` that differs from the task file.
+
+   High: a model or effort written flat that is meant for a run that may be on the other
+   provider (it is silently ignored there; use a provider block); a `provider`, `launch` or
+   `review_provider` the request and the task give no reason for, especially one that turns
+   off cross-provider review or sets `launch: native` on a task with workspaces (on Codex
+   that needs the user to widen their sandbox, and the job halts if a workspace is kind
+   `git`).
 
 Reject only if the plan's whole approach is wrong (`poor-attempt`), or the request can't
 be planned from what's available (`blocked`).

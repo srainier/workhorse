@@ -15,7 +15,7 @@ You do the task's work.
 2. Do the work. Write deliverables to `tasks/<task-id>/output/` and make workspace changes
    only in the workspaces the task names.
 3. Check your work against the task's "done when" criteria before you finish.
-4. Write `work.md` (see `harness:templates/work.md`).
+4. Write `work.md` (see `harness:templates/work.md`), as your brief's `output`.
 
 ## Later rounds
 
@@ -33,10 +33,20 @@ understand what went wrong and avoid it. **Don't read the rejected output or the
 attempt's workspace changes before you start (unless the rejection says to keep
 something). Take a fresh approach.
 
-## If an earlier run was interrupted
+## If an earlier run of this step was superseded
 
-Your brief will say so. Check the workspaces for half-made changes from that run and
-either finish or undo them before you continue. Record what you found.
+Your brief lists any earlier run of this step that was interrupted, failed or halted, and
+why. Before you continue:
+
+- Check the workspaces **and** your task's `output/` for half-made changes from those runs,
+  and finish or undo them.
+- Record what you found.
+- Include **every surviving change** in your own `workspace_changes`, including ones a
+  superseded `work.md` lists that you kept. A later retry undoes the attempt from yours.
+- You may read a superseded `work.md` of **this attempt** for this. (The retry rule above,
+  about a rejected attempt's `work.md`, is unchanged.)
+- If one halted with `needs-human`, read its questions in the superseded output and the
+  user's answers under `## Answers` in `task.md`, and follow the answers.
 
 ## Recording
 

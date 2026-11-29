@@ -13,8 +13,17 @@ reviewers:
   - name: review
     type: reviewer
     focus: General correctness and quality against the task's goal
-# model: opus                    # optional overrides
+    # provider: other            # optional: claude | codex | orchestrator | other | same
+    # launch: auto               # optional: auto | native | cli
+    # model: opus                # optional, also claude: {...}, codex: {...}
+# Optional overrides (must match this task's entry in plan.md):
+# provider: claude               # work run only: claude | codex | orchestrator
+# review_provider: other         # this task's reviews: other | same | claude | codex
+# launch: auto                   # work run only: auto | native | cli
+# model: opus                    # work and decide runs
 # effort: high
+# claude: {model: opus, effort: high}
+# codex: {model: default, effort: default}
 # max_rounds: 3
 ---
 
@@ -32,3 +41,9 @@ context can do it.
 ## Done when
 
 - Concrete, checkable criteria. Reviewers judge against these.
+
+## Answers
+
+(Only if a run halted with `needs-human`.) Written by a person while the job is halted: the
+superseded output that asked, then each answer. The next run of that step is pointed here.
+Answers survive a reset of the task (spec §10.2); remove those that no longer apply.
