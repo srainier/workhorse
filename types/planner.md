@@ -1,4 +1,5 @@
 ---
+review_rules_version: 1
 name: planner
 description: Turns a job's request into a frozen plan, a DAG of self-contained tasks. The work type for every job's 000-plan task.
 model: sonnet
@@ -17,7 +18,7 @@ can change it later, so the tasks have to be right and complete now.
 - Global and project context.
 - The workspaces themselves, enough to plan realistically. Don't do the work.
 - In round 2+: the previous round's reviews, and answer every critical and high finding in
-  your `work.md`.
+  your `work.md`. Apply decision.md remedies when present. No plan high or critical may be deferred.
 
 ## Write
 

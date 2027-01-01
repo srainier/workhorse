@@ -74,7 +74,7 @@ class RootCase(unittest.TestCase):
         base = {
             "project": self.project_dir, "user": self.root,
         }[layer]
-        fields = dict({"name": name, "description": "x"}, **fields)
+        fields = dict({"name": name, "description": "x", "review_rules_version": 1}, **fields)
         return self.write(os.path.join(base, "types", name + ".md"), document(fields))
 
     def work_brief(self, provider="claude", attempt="01", round_="01", **fields):

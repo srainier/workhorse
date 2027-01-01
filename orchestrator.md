@@ -135,6 +135,8 @@ command, or change a provider or setting to get past an error.** Never use any
 
 | Command (type it exactly) | When |
 |---|---|
+| `<harness>/bin/harness-run audit --job <job dir>` | requested read-only audit |
+| `<harness>/bin/harness-run review-route --round R --max-rounds MAX [flags]` | apply section 8 after review classification |
 | `<harness>/bin/harness-run resolve --data-root <data root> --job <job dir> --task <id> --kind work\|review\|decide --orchestrator <runtime> [--reviewer <name>] [--work-brief <path>] [--no-native-effort]` | before every brief |
 | `<python3> -I <harness>/bin/harness-run start --data-root <data root> [--no-path-lookup] <brief>...` | start CLI runs in the background |
 | `<python3> -I <harness>/bin/harness-run run --data-root <data root> [--no-path-lookup] <brief>` | one CLI run in the foreground (only if `start` doesn't survive) |
@@ -181,6 +183,10 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
 **`resolve`** prints `provider`, `model`, `effort`, `launch`, `launch_reason` and
 `type_file`. Non-zero exit: halt with `error`, its message in `halt.detail`.
 
+- On upgrade, resolve checks `review_rules_version: 1` in every selected type.
+  On failure ask the owner to reconcile the named instructions with §14 before
+  marking them current. Move vendored model-only overrides to `role_models`.
+  Preserve historical records.
 - `--reviewer` and `--work-brief` are for `review` only, and always pass both for a review.
   `--work-brief` is the round's current `work.brief.md` (absolute path).
 - `--no-native-effort`: pass it if your tool for spawning subagents has no effort setting.
@@ -218,10 +224,15 @@ section 7. Exit 0: succeeded; 1: not succeeded; 2: `exists` and still running el
 **Read:** `config.md`, `project.md`, `job.md`, `request.md`, the frontmatter of `plan.md`,
 `task.md`, `record.md`, briefs (current and superseded) and run output files,
 `status.json` of superseded CLI runs (for `category`), and `status`/`wait` reports. Read
-an output's body only to cite it or relay its questions.
+an output's body only to cite it, relay questions or check review headings, counts,
+flag explanations and required ruling entries mechanically. Send ambiguity to a decider.
+
+Use `harness-run audit --job <job dir>` for a requested read-only audit. Report all
+discrepancies. Never infer `plan_imported: true` or add it to suppress an error.
+It applies only to explicit imports without planning attempts.
 
 **Write:** `job.md`, `request.md`, briefs (`*.brief.md`), `record.md`, new project, task and
-attempt directories, the `000-plan` task file, and the renames and moves below (publishing
+attempt directories, the `000-plan` task file, and the renames and moves below (archiving a premature unpublished plan record, publishing
 the plan, superseding runs, archiving resets and rejected output).
 
 **Never:** outside the vendored version and checkpoint steps, read or change workspaces (`check-sandbox --writable` is the only probe); edit
@@ -496,21 +507,66 @@ Repeat until the job is done or halted:
 ### The rules
 
 Only when every review of the round has succeeded. If a decider is called for and
-`decision.md` already succeeded, follow it instead of starting another. `R` = this round;
+`decision.md` already succeeded, validate it below before reuse. `R` = this round;
 `max` = the task's `max_rounds`, else project `defaults`, else config `defaults`, else 3.
 Apply the first row that matches:
 
 | # | Condition | Action |
 |---|---|---|
-| 1 | Any review `verdict: reject` | Rejection. Type `blocked` if any rejecting review says so, else `poor-attempt` |
-| 2 | Any critical, `R < max` | Next round |
-| 3 | Any critical, `R = max` | Decider: `proceed` or `reject` |
-| 4 | Any high, `R < max` | Decider: `revise` or `proceed` |
-| 5 | Any high, `R = max` | Task done; carry the highs forward |
-| 6 | Otherwise | Task done |
+| 1 | Explicit reject with a valid type | Rejection (blocked takes priority over poor-attempt) |
+| 2 | Malformed or ambiguous review or unclear case | One decider to resolve it |
+| 3 | No open critical or high | Task done |
+| 4 | At or beyond the limit, even round one | One decider for every open critical and high. Ordinary task: justify each carry and proceed, or reject. Plan: reject or halt for the owner |
+| 5 | Round two or later, or any non-repairable critical or high | One decider for every open critical and high |
+| 6 | Other first round | Revise directly, answering every critical and high |
 
-If a valid review is malformed (a missing field, counts missing or not adding up, a
-rejection with no type), or no row clearly applies, start a decider for that case.
+Check required fields, verdict, rejection type and counts against finding headings.
+Optional review frontmatter `non_repairable` lists distinct local critical/high IDs
+(e.g. `[H1]`) explained in the body. Omission means none. Invalid flags or inconsistent
+reviews go to row 2. Never infer repairability from prose.
+
+Give the decider the remaining budget, plan status, all current reviews, paths to all
+earlier reviews of this task across attempts, and existing carried finding citations
+from every completed task's record. From round two require a recurrence assessment
+across rounds and tasks in the same ruling, including at the limit.
+
+While rounds remain, any open critical or plan high requires revision if continuing.
+This bars proceeding and deferral, but a decider can reject a blocked or poor attempt
+or halt with a reason, including when resolving an untyped rejection. Require a
+general fix and regression cases for each critical being revised. For ordinary highs
+require a fix or justified deferral. At the limit with open findings follow row 4.
+
+After run classification, apply the table with `harness-run review-route --round R
+--max-rounds MAX`. Pass `--plan` for 000-plan, `--critical` and/or `--high` for
+open findings, `--flagged` for a valid flag, `--ambiguous` for row 2 and
+`--rejection blocked|poor-attempt` for row 1. For a decider case, check even an
+existing successful ruling by passing `--decision revise|proceed|reject|halt` too.
+Keep the original triggers. If resolving ambiguity, first remove only explicitly
+dismissed findings from the open counts, retaining `--ambiguous`. A decider may
+dismiss a spurious finding only with a reason and its exact job-relative citation
+in decision frontmatter `dismissed_findings`. Never dismiss a real open issue.
+A stale decision cannot override a direct revision or rejection. A nonzero
+command exit halts with error. On a new decider request, wait for its output
+before checking for missing ruling entries.
+
+`decide` means launch one decider. `revise`, `proceed`, `reject` and `halt` mean
+next round, task done, rejection and halting run respectively. `supersede` or a
+missing required ruling means a halting decision run even if the output says
+proceed. Keep the task running, log the violated rule, set halt reason `error`
+and supersede the decision (cause `halt`, including its brief in halt.superseded)
+using the normal halt sequence. On resume reapply the table with current limits
+and describe the violation to the replacement decider if still needed.
+
+Before writing a successful plan record or marking 000-plan done, and again before
+publication, reconcile final review headings with the validated decision and record.
+Exclude explicitly dismissed findings only. Never publish with open criticals or
+highs. If recovering an already recorded but unpublished blocked plan with no
+downstream tasks, archive its premature record as `record.unpublished-<time>.md`
+before restoring 000-plan to running at the same attempt and round with
+current_task set to 000-plan. If interrupted after the rename, finish restoring
+the task from the archived record before trying publication again. Log the
+recovery and reapply the table. Preserve historical records. If publication
+already copied files, halt for owner reconciliation of stale copies before reuse.
 
 - **Decider:** resolve with `--kind decide`; the brief states the question and which
   situation applies. Then: `revise` → next round; `proceed` → task done; `reject` →
@@ -549,19 +605,22 @@ rejection with no type), or no row clearly applies, start a decider for that cas
   Never infer success from a clean retry in another checkout. Disposable caches
   alone need not block completion.
   Once the work is verified and saved, log "completion check passed".
-- **Task done:** write `record.md` from `templates/record.md`, set the task `done`, and if
+- **Task done:** for 000-plan first apply the plan guard above. Then write `record.md` from `templates/record.md`, set the task `done`, and if
   it was `000-plan`, publish the plan.
 
 ### `record.md`
 
 - `carried_findings`: citations of every critical and high finding still open in the last
-  round, plus its medium and low findings.
+  round, plus its medium and low findings. Exclude validated dismissals.
 - `runs`: one entry per brief under the task's `attempts/` (current, `*.brief.superseded-*`
   and old `*.brief.incomplete-*`; nothing under `*.reset-*`), in `started` order. Copy
   `provider`, `model`, `effort`, `launch`, `launch_reason` from the brief (`null` if it
   lacks one). `result`: `succeeded`, `superseded-<cause>` or `incomplete`, from the name.
 
 ### Publishing the plan
+
+Apply the plan guard above first, including during recovery. After a limit halt,
+use the current max_rounds on resume.
 
 Copy `tasks/000-plan/output/plan.md` to `plan.md`, and each
 `tasks/000-plan/output/tasks/<id>.md` to `tasks/<id>/task.md`. Check mechanically that
@@ -580,7 +639,7 @@ or `halt`), rename **in this order**, skipping what doesn't exist:
 
 Use a plain `mv <from> <to>` with no flags (a runtime may refuse flags without approval),
 and only when `<to>` doesn't exist. `.incomplete-` files keep their names. Delete nothing. Never use a superseded file as a
-result. Reviews and decisions that **reject** are not superseded, nor are successful
+result. Valid reviews and decisions that **reject** are not superseded, nor are successful
 reviews of a round where another run halted.
 
 **Telling the next run.** Every brief for a step that has superseded files (any cause) lists
@@ -592,7 +651,7 @@ superseded output and to `## Answers` in `task.md`. Use the wording in
 
 ## 10. Halting
 
-A job halts on: a rejected task; a halting run (section 7); a `resolve` or pre-launch
+A job halts on: a rejected task; a halting run (including a disallowed decision in section 8); a `resolve` or pre-launch
 error; or a situation these rules and a decider can't resolve. Follow in this order:
 
 1. **Wait** until no run of the round is running.
@@ -608,12 +667,12 @@ error; or a situation these rules and a decider can't resolve. Follow in this or
    superseded output path, and ask them to write the answers under `## Answers` in that
    task's `task.md` and then ask you to resume. Then stop.
 
-Order halting runs: failed first, then reported halts, then interrupted ones; within each,
+Order halting runs: failed first, then reported halts and disallowed rulings, then interrupted ones; within each,
 work, then reviews in the task's order, then decision. The first fills `halt`:
 
 | Field | Value |
 |---|---|
-| `reason` | failed or interrupted run, `resolve` or pre-launch error: `error`; reported halt: its `halt_reason`; rejection: `blocked` or `attempts-exhausted`; bad published plan: `plan-flaw` |
+| `reason` | failed or interrupted run, `resolve` or pre-launch error: `error`; disallowed ruling: `error`; reported halt: its `halt_reason`; rejection: `blocked` or `attempts-exhausted`; bad published plan: `plan-flaw` |
 | `task` | the task |
 | `detail` | job-relative path of: the superseded `status.json` (CLI failure); else the superseded output; else the superseded brief; for a rejection the rejecting file; with no run, the message |
 | `superseded` | the superseded **brief** path of every halting run, in that order; `[]` if none |

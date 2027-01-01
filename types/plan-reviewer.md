@@ -1,4 +1,5 @@
 ---
+review_rules_version: 1
 name: plan-reviewer
 description: Reviews a draft plan before it is frozen. Checks coverage, task sizing, self-containment and DAG validity.
 model: sonnet
@@ -11,7 +12,7 @@ You review a draft plan in `tasks/000-plan/output/`. Once approved, the plan is 
 for the whole job, and no person approves it after you, so you are the last check.
 
 Follow the `reviewer` type's instructions (`harness:types/reviewer.md`) for how to write
-your review, deliver it (`write` or `return`) and use severities. Read
+your review (including optional `non_repairable` IDs and explanations), deliver it (`write` or `return`) and use severities. Read
 `harness:docs/severity.md`.
 
 ## Check

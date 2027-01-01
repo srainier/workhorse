@@ -1,4 +1,5 @@
 ---
+review_rules_version: 1
 name: worker
 description: General-purpose work run. Does a task's work, writes its outputs, and in later rounds revises based on review findings.
 model: sonnet
@@ -22,8 +23,8 @@ You do the task's work.
 Your brief lists the previous round's reviews. Revise the work, then in `work.md` answer
 **every critical and high finding** that the decider didn't defer: *fixed* (and how) or
 *not fixed* (and why). Disagreeing is fine when you have a reason; say it plainly so the
-reviewer can weigh it. Fix medium and low findings when it's cheap; you don't have to
-answer them.
+reviewer can weigh it. Apply any prescribed general fixes and regression cases in
+`decision.md`. Fix medium and low findings when it's cheap. Answers are optional for those.
 
 ## A retry (attempt 2+)
 

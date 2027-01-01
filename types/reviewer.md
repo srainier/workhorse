@@ -1,4 +1,5 @@
 ---
+review_rules_version: 1
 name: reviewer
 description: General-purpose review run. Reviews a task's work against its goal and a given focus, and writes calibrated findings.
 model: sonnet
@@ -22,7 +23,8 @@ your severities alone, so calibrate carefully.
 - In round 2+: your own review from earlier rounds and the worker's answers in this
   round's `work.md`. Check whether each earlier finding was really fixed. If the worker
   disagreed with a finding, weigh their reasoning; drop the finding if they're right, keep
-  it (and say why) if not. Don't re-raise settled points.
+  it (and say why) if not. Keep any still-open deferred high in the findings so it can be
+  carried into the record. Don't re-raise settled points.
 
 ## Don't
 
@@ -45,5 +47,7 @@ your severities alone, so calibrate carefully.
 
 Your review, following `harness:templates/review.md`. Deliver it as your brief's
 `output_mode` says (`harness:docs/runs.md`): `write` the file, or `return` it as your final
-response without writing anything. Count findings per severity in the frontmatter, and make
+response without writing anything. If another revision cannot repair a critical or high, list its ID in optional
+`non_repairable` and explain why under its heading. Omission means all are repairable.
+Count findings per severity in the frontmatter, and make
 the counts match the body.

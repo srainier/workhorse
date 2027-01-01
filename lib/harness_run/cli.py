@@ -192,6 +192,18 @@ def build_parser():
         save.add_argument("--branch", required=True)
         save.add_argument("--push", action="store_true", help="authorize push to origin")
         save.set_defaults(handler=checkpoint.save)
+    from . import audit, routing
+    route = commands.add_parser("review-route", help="apply the review decision table")
+    route.add_argument("--round", required=True, type=int)
+    route.add_argument("--max-rounds", required=True, type=int)
+    for flag in ("plan", "critical", "high", "flagged", "ambiguous"):
+        route.add_argument("--" + flag, action="flag")
+    route.add_argument("--rejection", choices=("blocked", "poor-attempt"))
+    route.add_argument("--decision", choices=("revise", "proceed", "reject", "halt"))
+    route.set_defaults(handler=routing.run)
+    check = commands.add_parser("audit", help="check job state and records without writing")
+    check.add_argument("--job", required=True, metavar="DIR")
+    check.set_defaults(handler=audit.run)
     _add_resolve(commands)
     _add_init(commands)
     _add_check_sandbox(commands)
