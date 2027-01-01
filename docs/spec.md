@@ -68,6 +68,13 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
   none is named, it asks). `start` and `run` take it only from `--data-root`
   (§9.6). It must not be inside a temporary directory or inside any directory named
   `projects`.
+- **Vendored setup** ([guide](vendoring.md)): a trusted application checkout may contain
+  both the harness at `workhorse/` and its sibling data root at `harness/` only for a
+  Claude Code orchestrator using exclusively native Claude runs. The checkout itself
+  may be the workspace. Use the upstream revision recorded in the host's `HARNESS.md`
+  for job versions. Halt with `error` before launch if any run resolves to another
+  provider or to CLI. This is an orchestrator rule. Native runs share session permissions.
+  All CLI and Codex restrictions remain in force (§9.9).
 - **Config**: `<data root>/config.md`. Its frontmatter records where the harness repo is,
   where the CLIs are, which directories may hold workspaces (`allowed_workspace_roots`,
   §9.6) and defaults (see `templates/config.md`). `harness_path`, `clis` and
@@ -1193,8 +1200,8 @@ other writable directories on the start command.
   absent or limited to root-owned paths; the launcher doesn't check this.
 - **Data root in a git work tree:** if the data root or a directory above it is a git work
   tree, both CLIs run the `/usr/bin/git` shim outside their sandbox at startup, which a
-  planted `xcrun_db` entry redirects (task 004 security review). The user must not set up
-  such a layout; the launcher doesn't refuse an existing one. A Claude run can't create
+  planted `xcrun_db` entry redirects (task 004 security review). Except for the native-only setup in §3,
+  the user must avoid this layout; the launcher doesn't refuse an existing one. A Claude run can't create
   one on the way to a later run's directory, even if its temp grant is redirected (the
   `.git` entries of §9.2). Observed once per layout with a logging `git` first on `PATH`
   (Claude Code 2.1.332, Codex CLI 0.171.0-alpha.13.2, review commands): both started `git`

@@ -16,6 +16,11 @@ context.
 - Each task has a work run and optional **review** runs, which cycle for at most 3
   rounds, with a **decider** run for judgment calls and one retry after a rejection.
 
+**Running inside an application repository?** [Vendor Workhorse](docs/vendoring.md)
+with `bin/vendor-workhorse /path/to/repo my-project`. This keeps code and job history
+together and uses native Claude Code subagents only. The requirements and setup below
+cover standalone installations.
+
 **Only have one subscription?** Set `review_provider: same` before your first job
 ([Providers](#providers-models-and-launch-method)), or the first review halts the job.
 

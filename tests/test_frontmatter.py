@@ -9,7 +9,7 @@ from harness_run import frontmatter
 from harness_run.files import MAX_FILE_BYTES, Source
 from harness_run.frontmatter import FrontmatterError, parse, parse_document
 
-NO_FRONTMATTER = {"prompt.md", "projects-AGENTS.md"}
+NO_FRONTMATTER = {"prompt.md", "projects-AGENTS.md", "vendor.md"}
 
 
 def read(*parts):

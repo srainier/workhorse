@@ -67,7 +67,12 @@ holding this file. It never overwrites. Don't build the data root by hand.
   with only one subscription they should set `review_provider: same` in `config.md`, and
   that CLI work runs with workspaces are refused until they list directories in
   `allowed_workspace_roots` there.
-- **Harness version:** `git -C <harness> rev-parse --short HEAD`, with `-dirty` appended if
+- **Vendored setup (spec §3):** For the native-only layout described in the host's
+  `HARNESS.md`, use its pinned `workhorse@<short-sha>` for the harness version instead
+  of the Git command below. Append `-modified` for changes under `workhorse/` only.
+  After every resolve, halt with `error` unless provider is `claude` and launch is
+  `native`. Never fall back to CLI in this layout.
+- **Standalone harness version:** `git -C <harness> rev-parse --short HEAD`, with `-dirty` appended if
   `git -C <harness> status --porcelain` shows changes. Use `uncommitted` if there's no
   commit.
 
@@ -273,6 +278,7 @@ the decider alone.
 2. **Check that you can launch it.** On either failure, write no brief for the group and
    halt with `error`.
    - A run resolved to `launch: native`, but you have no tool that spawns a fresh subagent:
+     in the vendored setup ask for a Claude session with the Agent tool. Otherwise
      tell the user to set `launch: cli` in `defaults` (`config.md` or `project.md`), or
      higher up if something there sets `native`. Don't do the run yourself.
    - **Codex only,** a work run that resolved to `provider: codex`, `launch: native`, on a
