@@ -1,25 +1,20 @@
-# Run Workhorse inside a repository
+# Run Workhorse inside an application repository
 
-Use this layout when a Claude Code session has just one checkout and you want the
-job history to travel with the code.
-One snapshot serves every project. Each project can have its own scope, run types,
-context and jobs.
+Use this layout for a trusted Claude Code session with the Agent tool. One pinned
+snapshot serves several projects. Each project has its own scope, types, context
+and jobs on the same branch. Run one job at a time.
 
-**Use a trusted repository and native Claude Code subagents only.** Reviewers share
-the session's write permissions. There is no per-run sandbox or cross-provider review.
-The orchestrator checks each resolution and halts on CLI or another provider. The
-launcher itself doesn't enforce this policy. Even a CLI review can start Git outside
-its sandbox when the data root is in a work tree ([spec §9.9](spec.md#99-limits)).
-For CLI runs or Codex orchestration use the [standalone setup](../README.md#setup-once-in-an-ordinary-terminal).
+**Native Claude only.** Reviewers share the session's write permissions. There is
+no per-run sandbox or cross-provider review. CLI runs can start Git outside their
+sandbox when the data root is in a work tree (spec §9.9). Use a separate standalone
+installation outside the app for CLI runs or Codex orchestration.
 
-## Install from a separate Workhorse checkout
+## Install
 
-You need Git, tar, Python 3.9+ at `/usr/bin/python3` and a Claude Code session with
-the Agent tool for running jobs. Use the application checkout where jobs will run.
-Like `harness-run init`, setup refuses temporary directories and paths under a
-directory named `projects`. Choose a stable path shared by future sessions.
-
-From the root of your application repository, set `wh` to a trusted Workhorse checkout.
+Use Git, tar and Python 3.9+ at /usr/bin/python3. Start at the physical root of the
+application checkout, on a dedicated branch. Use a trusted, separate Workhorse
+checkout. A parent directory named projects is fine. Temporary locations such as
+/tmp are refused for the application data root.
 
 ```sh
 wh="$HOME/src/workhorse"
@@ -28,101 +23,116 @@ git -C "$wh" log -1 --oneline
 git status --short --untracked-files=all
 ```
 
-For multiple projects, pass all names on the first invocation, for example
-`"$wh/bin/vendor-workhorse" "$(pwd -P)" billing-api simulator devx`.
-Use lowercase letters, digits and single hyphens between words. Setup refuses an
-existing destination at any of the three top-level paths below. It never stages,
-commits or pushes changes and leaves your root AGENTS.md and CLAUDE.md alone.
+Pass more names in that command to create several projects at once, for example
+`billing-api simulator devx`. Names follow spec §4 (lowercase letters, digits and
+single hyphens between words, up to 100 characters).
 
-| Path | What to do with it |
+**Cloud session with only the app checkout.** If GitHub access is available, ask
+Claude Code to do the following, supplying the trusted tag or commit you want.
+
+> Clone https://github.com/srainier/workhorse.git into a separate writable directory
+> outside this repository. Check out the requested revision. From the app root run
+> the checkout's bin/vendor-workhorse with this app's absolute root and project
+> billing-api. Show me the generated files and start prompt. Do not start a job.
+
+Otherwise supply a trusted Workhorse Git checkout via the session's file transfer.
+The installer archives committed HEAD, so include Git history. It never commits
+or pushes. It creates the following files and prepends a marked block to CLAUDE.md,
+preserving the existing content. AGENTS.md stays untouched.
+
+| Path | Purpose |
 |---|---|
-| `workhorse/` | Keep read-only. This is a Git archive of Workhorse HEAD, excluding its root AGENTS.md and CLAUDE.md. Those address people and agents developing Workhorse. Local uncommitted changes are excluded. |
-| `HARNESS.md` | Keep the source revision, session rules and a sample prompt here. |
-| `harness/` | Commit this data root with the application. Setup uses the same initializer as `harness-run init`. Its local .gitignore excludes runtime/. |
+| `workhorse/` | Read-only launcher, libraries, types, templates and runtime docs. VERSION pins the upstream commit. Tests and installer are omitted. |
+| `harness/` | Tracked data root. Only runtime/ is ignored by its own .gitignore. |
+| `HARNESS.md` | Session entry point and owner-controlled checkpoint policy. |
+| `CLAUDE.md` | Brief precedence and orchestration entry point. Reload the session after installation. |
 
-## Configure the projects
+The installer checks Git ignore rules for generated files and sample job outputs,
+then runs a real worker resolution for each project without calling a model.
+If Git ignores required files, narrow patterns like `lib/` to `/lib/` or add
+targeted exceptions for Workhorse. Check with `git check-ignore -v <path>`.
+Keep secret exclusions. Sample paths cannot anticipate every future artifact.
+The installer rolls back on ordinary failures. After a forced interruption inspect
+`git status` and any `.vendor-*` staging directory before retrying. Preserve user
+files and move incomplete generated paths aside. Setup refuses existing destinations.
 
-Open `harness/projects/billing-api/project.md`. Replace the description and add
-build commands, quick checks and the tests required before handoff. The workspace
-name matches the project slug. Its absolute path is the Git root, so
-`ws:billing-api/src/` means the checkout's `src/`. Workers commit only their own
-paths on the current branch. Keep job files out of worker commits.
+## Configure and commit
 
-- Put shared environment notes in `harness/context/` and common custom types in
-  `harness/types/`. Put project decisions and conventions in each project's
-  `context/`. Empty folders have a .gitkeep so they survive a clone.
-- To add a project later, create `harness/projects/simulator/{context,types,jobs}`
-  and copy just the first project's `project.md`. Change both names, the description
-  and the body. Keep the workspace at the Git root. For a scoped project, add
-  “Change only files under simulator/” to its workspace notes and list its tests.
-  Its paths start with `ws:simulator/simulator/`. For work spanning components,
-  list the allowed directories instead. Projects share a branch, so run one job at a time.
-- Leave `_default` without workspaces. Always name a project when asking for code changes.
-  The initializer's `projects/AGENTS.md` is for standalone Codex sessions and is unused here.
-
-### Optional model choices
-
-The installer keeps the built-in Sonnet types. To customize the models,
-copy the following files from the repository root, then edit only their frontmatter
-`model` lines. Check alias availability in your Claude session first.
-
-```sh
-for role in planner decider worker; do
-  cp "workhorse/types/$role.md" "harness/projects/billing-api/types/$role.md"
-done
-```
-
-Set planner and decider to `fable` and worker to `opus`. Both reviewers inherit
-`sonnet`. A task can override its type, and type settings beat project and global
-defaults. For a specialist reviewer, copy `reviewer.md` under a new filename, change
-its `name` to match, describe its focus and ask the planner to use that type.
-
-## Start and resume
-
-Optionally add this paragraph to the application's CLAUDE.md, keeping existing rules.
-
-> When explicitly asked to start, resume or check a Workhorse job, read HARNESS.md
-> and follow workhorse/orchestrator.md using this checkout's harness/ as the data
-> root. If given a brief, follow the brief instead. Keep workhorse/ read-only.
-
-Review the generated files, including any paths excluded by application ignore rules.
-Check that the launcher works and runtime files are ignored before committing.
+1. Edit `harness/projects/billing-api/project.md` with scope, build commands, test
+   tiers, timings and concurrency rules. Record durable decisions in its context/
+   and shared network or environment limits in `harness/context/environment.md`.
+   Keep application tests and linters scoped to application files. For example,
+   set pytest's `testpaths` to your test directories and add `workhorse` and
+   `harness` to Ruff's `extend-exclude`. Exclude both from package discovery.
+2. Review the generated CLAUDE.md block and any conflicting AGENTS.md rules.
+   Briefed runs follow their assignment. Workers commit only their own code paths.
+3. Choose a checkpoint policy in HARNESS.md. **Push is the default.** Use a
+   dedicated branch with an approved same-name upstream, and authorize pushing
+   job data and worker commits before orchestration. Requests, briefs and outputs
+   are recorded in Git. Keep credentials and private inputs out of jobs. Use
+   `local` for local commits or `manual` to manage persistence yourself.
+4. Review and commit the install. Include tool configuration edits separately.
 
 ```sh
-workhorse/bin/harness-run resolve --help
-git check-ignore harness/runtime/example
-git add -- workhorse harness HARNESS.md
+git add -- workhorse harness HARNESS.md CLAUDE.md
 git diff --cached --stat
-git commit -m "Vendor Workhorse and initialize billing-api" -- workhorse harness HARNESS.md
+git ls-files --stage workhorse/bin/harness-run
+git commit -m "Vendor Workhorse and initialize billing-api" -- workhorse harness HARNESS.md CLAUDE.md
 ```
 
-Include any CLAUDE.md edits separately. Open Claude Code at the root and use the
-prompt in HARNESS.md with your absolute path. For example,
+Check that the launcher is staged with mode 100755. For push mode, publish the
+branch to the intended remote and set its upstream before starting a job.
 
-> Read HARNESS.md and workhorse/orchestrator.md. Use data root /home/user/app/harness.
-> Start a job in project billing-api to document how to run the tests.
+## Run a job
 
-The orchestrator creates `harness/projects/billing-api/jobs/<job-id>/` with the
-request, job state and first planning task. To resume, use the same introduction
-and ask “Resume job <job-id> in project billing-api.” Ensure the old session has stopped.
+Paste the installer's start prompt in a fresh Claude Code session at the app
+root. Substitute your request for the example. The session creates
+`harness/projects/billing-api/jobs/<job-id>/` with the request, job state and first
+planning task. Always name the project. The reserved `_default` has no workspace.
 
-Requests, briefs, logs and outputs can contain private information. Review them
-before committing. In an ephemeral checkout, save state after each completed task
-and on halt or completion. Push the branch before the checkout disappears.
-The owner handles this checkpoint unless the repository explicitly authorizes
-the orchestrator to do so.
+The orchestrator checkpoints after each task and on halt or completion. A push
+also carries worker commits. These are instructions for the session, so verify
+the first checkpoint on the remote. Mid-task work can disappear with the checkout.
+After the old session stops, ask a new session to read HARNESS.md and
+workhorse/orchestrator.md and resume the project and job by ID.
+
+## Add projects and choose models
+
+Use the separate source checkout matching workhorse/VERSION. For example,
+
+```sh
+"$wh/bin/vendor-workhorse" --add-project --scope simulator/ "$(pwd -P)" simulator
+```
+
+This adds only the new project. Review and commit it. Every project's Git workspace
+is `repo`, so simulator files use `ws:repo/simulator/`. Scope is a worker instruction,
+not a filesystem boundary. Use `harness/types/` for shared custom types or
+`harness/projects/simulator/types/` for specialists. Give a specialist its own
+filename and matching name and ask the planner to use it.
+
+The five built-in roles use Sonnet. To change three models without copying their
+instructions, replace `role_models: {}` in that project's frontmatter with
+
+```yaml
+role_models:
+  planner: fable
+  decider: fable
+  worker: opus
+```
+
+Check alias availability in your session first. The two reviewers keep their
+built-in settings. Explicit task and reviewer choices still win. A setting that
+would require CLI causes resolution to fail before launching.
 
 ## Move or upgrade
 
-**Moved checkout.** Before starting a session, update `harness_path` in
-`harness/config.md`, every workspace `path` in named projects, and the launcher
-reference in `harness/projects/AGENTS.md`. Check local instructions for old paths too.
-Re-running init preserves existing files.
+A clone needs no path edits. Both `../workhorse` and workspace `..` are relative
+to the data root. Use the new checkout's absolute data root in prompts.
+Check any custom notes and outstanding job inputs for machine-specific paths.
 
-**Upgrade.** Between jobs, start from a clean branch. Install the desired Workhorse
-commit into a fresh disposable Git checkout outside temporary directories. Replace
-the application's entire `workhorse/` with that snapshot so removed files disappear.
-Merge the new HARNESS.md revision and version string into your local instructions.
-Keep your existing `harness/`. Compare its config and copied types against the new
-templates and built-ins, reconcile changes, review the Git diff and commit before
-starting a new job.
+Upgrade between jobs on a clean branch. Install the desired commit into a separate
+disposable Git checkout outside temporary directories. Replace the application's
+entire workhorse/ with that snapshot, including VERSION. Keep the existing harness/
+and compare its config, projects and custom types with the new templates. Reconcile
+the marked CLAUDE.md block and HARNESS.md policy. Review ignored paths and the
+Git diff and commit the upgrade before starting another job.

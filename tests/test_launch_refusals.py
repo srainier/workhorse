@@ -525,6 +525,10 @@ class TestShapes(L.ScratchCase):
 
 
 class DataRootAnchors(L.ScratchCase):
+    def test_standalone_launcher_rejects_vendored_data(self):
+        self.config(vendored=True)
+        self.assertRefusedWith("native Claude", self.brief())
+
     def test_harness_repo_inside_projects(self):
         inside = os.path.join(self.root, "projects", "harness")
         os.makedirs(inside)

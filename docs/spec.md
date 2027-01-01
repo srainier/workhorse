@@ -67,14 +67,24 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
   in the user's message first (it may not be allowed to read the variable; if it can't and
   none is named, it asks). `start` and `run` take it only from `--data-root`
   (§9.6). It must not be inside a temporary directory or inside any directory named
-  `projects`.
+  `projects` (the directory-name restriction is standalone only).
 - **Vendored setup** ([guide](vendoring.md)): a trusted application checkout may contain
   both the harness at `workhorse/` and its sibling data root at `harness/` only for a
   Claude Code orchestrator using exclusively native Claude runs. The checkout itself
-  may be the workspace. Use the upstream revision recorded in the host's `HARNESS.md`
-  for job versions. Halt with `error` before launch if any run resolves to another
-  provider or to CLI. This is an orchestrator rule. Native runs share session permissions.
-  All CLI and Codex restrictions remain in force (§9.9).
+  is the single Git workspace `repo` of every named project. In this mode only,
+  `vendored: true` and `harness_path: ../workhorse` in config and workspace `path: ".."`
+  in project.md are required. Both paths are relative to the data root. Use absolute
+  paths derived from the current checkout in commands and prompts. The vendored
+  launcher and data root must be siblings in the same physical checkout.
+  `workhorse/VERSION` holds the upstream commit. Store `workhorse@<first seven hex characters>`
+  in job.md, appending `-modified` for changes under workhorse/ only.
+  `resolve` rejects mismatched layouts and all results except native Claude. Halt
+  with `error` on refusal. Vendored launchers refuse `start` and `run`, and standalone
+  launchers refuse CLI launches against a vendored config. Native runs share session
+  permissions. All CLI and Codex restrictions remain in force (§9.9).
+  The orchestrator may inspect Git state and checkpoint its job directory after
+  every task and on halt or completion per orchestrator.md §2. The owner selects
+  push (default, approved branch only), local commit or manual in HARNESS.md.
 - **Config**: `<data root>/config.md`. Its frontmatter records where the harness repo is,
   where the CLIs are, which directories may hold workspaces (`allowed_workspace_roots`,
   §9.6) and defaults (see `templates/config.md`). `harness_path`, `clis` and
@@ -211,7 +221,7 @@ files written before it stay valid (§7.9).
 
 | File | Written by | Key frontmatter |
 |---|---|---|
-| `config.md` | user (`harness-run init` creates it) | `harness_path`, `clis` (`claude`, `codex`: absolute path or `null`), `allowed_workspace_roots` (list of absolute directory paths; unset or empty allows none, §9.6), `defaults`: `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`, `max_attempts` |
+| `config.md` | user (`harness-run init` creates it) | `vendored` (only in vendored mode), `harness_path`, `clis` (`claude`, `codex`: absolute path or `null`), `allowed_workspace_roots` (list of absolute directory paths; unset or empty allows none, §9.6), `defaults`: `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`, `max_attempts` |
 | `project.md` | user / orchestrator at setup | `name`, `description`, `workspaces` (name, path, kind, notes), `defaults` (same keys as `config.md` `defaults`) |
 | type files | person | `name`, `description`, `provider`, `launch`, `model`, `effort`, `claude`, `codex` |
 | `job.md` | orchestrator only | `id`, `project`, `title`, `status`, `harness_version`, `created`, `updated`, `current_task`, `halt` (`reason`, `task`, `detail`, `superseded`, and for failures `provider`, `category`, `log`), `tasks` |
@@ -354,6 +364,11 @@ and fails on the first error. A field that is not allowed at its level (§7.2), 
 harness doesn't define are ignored, as before.
 
 ### 7.5 Model and effort precedence
+
+In vendored projects the optional `role_models` map in project.md supplies a
+replacement flat model at the type level by unqualified type name. Values must
+be native Claude aliases (§7.7). Task and reviewer overrides still win, as do
+provider-specific blocks at the same level.
 
 For the resolved provider `P`, walk the **levels** of the run's kind, highest first:
 
@@ -1200,8 +1215,8 @@ other writable directories on the start command.
   absent or limited to root-owned paths; the launcher doesn't check this.
 - **Data root in a git work tree:** if the data root or a directory above it is a git work
   tree, both CLIs run the `/usr/bin/git` shim outside their sandbox at startup, which a
-  planted `xcrun_db` entry redirects (task 004 security review). Except for the native-only setup in §3,
-  the user must avoid this layout; the launcher doesn't refuse an existing one. A Claude run can't create
+  planted `xcrun_db` entry redirects (task 004 security review). Only the native setup in §3
+  permits this layout. The launcher cannot detect every existing Git work tree. A Claude run can't create
   one on the way to a later run's directory, even if its temp grant is redirected (the
   `.git` entries of §9.2). Observed once per layout with a logging `git` first on `PATH`
   (Claude Code 2.1.332, Codex CLI 0.171.0-alpha.13.2, review commands): both started `git`

@@ -4,6 +4,7 @@ Only reads files. `resolve_run` is also the entry point for later subcommands th
 run's settings and its job.
 """
 import os
+import re
 from collections import namedtuple
 
 from . import locations, typefiles
@@ -34,6 +35,34 @@ def format_resolution(resolution):
     return "".join("%s: %s\n" % (f, getattr(resolution, f)) for f in OUTPUT_FIELDS)
 
 
+def _vendored_project(root, repo, config, job, project):
+    snapshot = locations.vendored_snapshot(repo)
+    if not snapshot and "vendored" not in config:
+        return False
+    root = os.path.realpath(root)
+    host = os.path.dirname(root)
+    if (not snapshot or config.get("vendored") is not True
+            or config.get("harness_path") != "../workhorse"
+            or root != os.path.join(host, "harness")
+            or os.path.realpath(repo) != os.path.join(host, "workhorse")
+            or job.projects_root != os.path.join(root, "projects")):
+        raise HarnessError("vendored setup requires this checkout's workhorse/VERSION, "
+                           "harness/config.md and harness/projects")
+    revision = Source("harness:VERSION", root=repo, parts=("VERSION",)).read_bytes()
+    if not re.fullmatch(rb"(?:[a-f0-9]{40}|[a-f0-9]{64})\n?", revision):
+        raise HarnessError("workhorse/VERSION must contain the pinned Git revision")
+    spaces = project.get("workspaces")
+    if job.project == "_default":
+        if spaces != []:
+            raise HarnessError("vendored _default must have no workspaces")
+    elif (not isinstance(spaces, list) or len(spaces) != 1 or not isinstance(spaces[0], dict)
+          or spaces[0].get("name") != "repo" or spaces[0].get("kind") != "git"
+          or spaces[0].get("path") != ".."):
+        raise HarnessError("vendored projects require one git workspace named repo "
+                           "with path '..' relative to the data root")
+    return True
+
+
 def resolve_run(request, harness_repo=locations.HARNESS_REPO):
     kind = request.kind
     _check_request(request)
@@ -42,6 +71,7 @@ def resolve_run(request, harness_repo=locations.HARNESS_REPO):
 
     config = _read_config(root)
     project = job.project_source("project:project.md", "project.md").read_frontmatter()
+    vendored = _vendored_project(root, harness_repo, config, job, project)
     task_file = job.job_source("tasks", request.task, "task.md")
     task = task_file.read_frontmatter()
     label = task_file.label
@@ -50,6 +80,8 @@ def resolve_run(request, harness_repo=locations.HARNESS_REPO):
             "%s: id: %s does not match --task %s" % (label, show(task["id"]), request.task)
         )
     workspaces = _workspaces(task, label)
+    if vendored and workspaces and (job.project == "_default" or workspaces != ("repo",)):
+        raise HarnessError("vendored tasks can only use the project's repo workspace")
 
     reviewer = None
     if kind == "work":
@@ -65,6 +97,15 @@ def resolve_run(request, harness_repo=locations.HARNESS_REPO):
     else:
         type_name, type_where = DECIDER_TYPE, "decide run"
     type_file, type_fields = typefiles.find_type(job, harness_repo, type_name, type_where)
+
+    if vendored:
+        models = project.get("role_models", {})
+        if not isinstance(models, dict) or any(
+                value not in NATIVE_MODELS[CLAUDE] for value in models.values()):
+            raise HarnessError("project:project.md: role_models must map type names to Claude aliases")
+        role = type_name.split(":")[-1]
+        if role in models:
+            type_fields = dict(type_fields, model=models[role])
 
     # Validate every level of the chain, used or not (spec section 7.4).
     task_level = Level(TASK, label, "", task)
@@ -98,6 +139,9 @@ def resolve_run(request, harness_repo=locations.HARNESS_REPO):
         kind, provider, model, effort, wanted, bool(workspaces),
         request.orchestrator, request.native_effort,
     )
+    if vendored and (provider != CLAUDE or launch != "native"):
+        raise HarnessError("vendored Workhorse permits only native Claude runs "
+                           "(resolved %s/%s: %s)" % (provider, launch, reason))
     return Resolution(
         provider, model, effort, launch, reason, type_file, job, workspaces
     )

@@ -48,7 +48,12 @@ Placeholders used below. Use absolute paths, and no trailing `/`.
    `<harness>/bin/harness-run init --data-root <data root>` in an ordinary terminal; a
    sandboxed Codex session can't.
 
-**Claude Code only:** if the user's message names no data root, read the variable with
+**Claude Code only:** In a vendored checkout (a sibling pair of `workhorse/VERSION`
+and `harness/config.md`), read the host's HARNESS.md. Use the physical checkout's
+`harness/` as the data root. Stop if an explicitly supplied root differs. Resolve
+`../workhorse` and workspace `..` from the data root to absolute paths. Require
+`vendored: true`, the expected paths and a valid VERSION before writing job files.
+Use only native Claude subagents. For standalone use, if the user's message names no data root, read the variable with
 `printenv HARNESS_HOME` (it prints nothing and exits 1 when unset: use `~/.harness`). If you
 aren't allowed to run that, ask the user which data root to use; never assume the default.
 If `<data root>/config.md` doesn't exist, create the data root with
@@ -67,14 +72,35 @@ holding this file. It never overwrites. Don't build the data root by hand.
   with only one subscription they should set `review_provider: same` in `config.md`, and
   that CLI work runs with workspaces are refused until they list directories in
   `allowed_workspace_roots` there.
-- **Vendored setup (spec §3):** For the native-only layout described in the host's
-  `HARNESS.md`, use its pinned `workhorse@<short-sha>` for the harness version instead
-  of the Git command below. Append `-modified` for changes under `workhorse/` only.
-  After every resolve, halt with `error` unless provider is `claude` and launch is
-  `native`. Never fall back to CLI in this layout.
+- **Vendored harness version:** Read the full upstream commit from `workhorse/VERSION`.
+  Record `workhorse@` plus its first seven characters, appending `-modified` only if
+  `git status --porcelain -- workhorse/` from the checkout root reports changes.
+  Never use the host HEAD. Check the checkpoint policy below before starting.
 - **Standalone harness version:** `git -C <harness> rev-parse --short HEAD`, with `-dirty` appended if
   `git -C <harness> status --porcelain` shows changes. Use `uncommitted` if there's no
   commit.
+
+### Vendored checkpoints
+
+Only in vendored mode, the following Git operations are exceptions to section 4.
+Workers commit their own code paths. The orchestrator owns job state and persistence.
+
+- Read the owner's checkpoint policy in HARNESS.md. For `manual`, leave persistence
+  to the owner. For `local`, commit only. For `push` (default), commit and push.
+  Respect session and owner permissions. Before starting or resuming, confirm a
+  dedicated branch, no unrelated staged or outgoing changes, and for push mode an
+  approved same-name upstream branch. Stop if the destination or permission is unclear.
+- After writing each task record and updating job.md, and again on halt or completion,
+  check the current branch, job changes and ignored files under the job directory.
+  Stop and report unexpected files, ignored outputs, suspected secrets, unrelated
+  commits or a branch change. Never force-add ignored files. Stage only this job
+  with `git add -- <job dir>` and, if changed, commit only that path with
+  `git commit -m "harness: <job-id> <event>" -- <job dir>`.
+- In push mode run `git push <approved-remote> HEAD:refs/heads/<branch>` to the
+  verified upstream, even when only worker
+  commits are pending. Never force, switch branches or rewrite history. On a failed
+  checkpoint stop before further work and report what is still local. Resume from
+  the last saved state after recovery. Mid-task work can be lost.
 
 ## 3. Launcher commands
 
@@ -174,7 +200,7 @@ an output's body only to cite it or relay its questions.
 attempt directories, the `000-plan` task file, and the renames and moves below (publishing
 the plan, superseding runs, archiving resets and rejected output).
 
-**Never:** read or change workspaces (`check-sandbox --writable` is the only probe); edit
+**Never:** outside the vendored version and checkpoint steps, read or change workspaces (`check-sandbox --writable` is the only probe); edit
 `plan.md` or `task.md` once written (answers included: the user writes those); write run
 output files, `<name>.cli/` contents or context; delete anything.
 
@@ -274,7 +300,9 @@ A group is the work run alone, the reviewers being launched together (all that a
 the decider alone.
 
 1. **Resolve** every run in the group. **Write no brief until all of them have resolved.**
-   Any error: halt with `error`.
+   Any error: halt with `error`. In vendored mode require `provider: claude` and
+   `launch: native` for every result. Otherwise halt with `error` before writing
+   briefs. Never use CLI fallback or suggest enabling CLI in this layout.
 2. **Check that you can launch it.** On either failure, write no brief for the group and
    halt with `error`.
    - A run resolved to `launch: native`, but you have no tool that spawns a fresh subagent:
@@ -321,7 +349,8 @@ the decider alone.
        passing `model` and `effort` only when they are not `default`. If you can run it in
        the background, do, so you can keep relaying CLI progress.
        If it is refused a workspace read or a command, don't suggest permission rules that
-       let it run `git` (such rules also let it write files); suggest `launch: cli`.
+       let it run `git` (such rules also let it write files). Suggest `launch: cli`
+       only in standalone mode. In vendored mode report the missing permission.
      - Codex: spawn a fresh subagent of the default agent type with the prompt, giving it
        none of your conversation history and requesting no model or effort. If you can
        carry on while it runs, do.

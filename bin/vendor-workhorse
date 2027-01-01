@@ -13,5 +13,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", type=Path, help="root of the receiving repository")
     parser.add_argument("projects", nargs="+", help="one or more lowercase project slugs")
+    parser.add_argument("--add-project", action="store_true", help="extend an existing install")
+    parser.add_argument("--scope", help="limit new project workspace notes to a subdirectory")
     args = parser.parse_args()
-    sys.exit(main(args.repo, args.projects))
+    sys.exit(main(args.repo, args.projects, args.add_project, args.scope))
