@@ -60,7 +60,7 @@ def _within(path, parent):
         current = above
 
 
-def check_location(root, harness_repo):
+def check_location(root, harness_repo, *, vendored=False):
     """Refuse a data root where the spec says it must not be (sections 3 and 9.7)."""
     real = os.path.realpath(root)
     shown = show_path(root)
@@ -70,7 +70,7 @@ def check_location(root, harness_repo):
                 "data root %s is inside the temporary directory %s; choose another place"
                 % (shown, show_path(temp))
             )
-    if any(part.lower() == "projects" for part in real.split(os.sep)):
+    if not vendored and any(part.lower() == "projects" for part in real.split(os.sep)):
         raise HarnessError(
             'data root %s is inside a directory named "projects"; choose another place' % shown
         )
@@ -167,12 +167,16 @@ class _Creator:
         self.report.append((True, path))
 
 
-def init_data_root(root, harness_repo=locations.HARNESS_REPO):
+def init_data_root(root, harness_repo=locations.HARNESS_REPO, *, vendored=False):
     """Create what is missing of a data root. Returns [(created, path), ...]."""
-    check_location(root, harness_repo)
+    check_location(root, harness_repo, vendored=vendored)
     # Read everything first, so a broken harness repo leaves nothing half made.
-    config = config_text(harness_repo)
-    agents = agents_text(harness_repo)
+    if vendored:
+        config = _template(harness_repo, "vendor/config.md")
+        agents = None
+    else:
+        config = config_text(harness_repo)
+        agents = agents_text(harness_repo)
     creator = _Creator()
     opened = []
 
@@ -194,7 +198,8 @@ def init_data_root(root, harness_repo=locations.HARNESS_REPO):
             for name in ("context", "types"):
                 keep(creator.directory(join(name), top, name, follow=True))
             projects = keep(creator.directory(join("projects"), top, "projects", follow=True))
-            creator.file(join("projects", "AGENTS.md"), projects, "AGENTS.md", agents)
+            if agents is not None:
+                creator.file(join("projects", "AGENTS.md"), projects, "AGENTS.md", agents)
             default = keep(creator.directory(
                 join("projects", "_default"), projects, "_default", follow=False))
             creator.file(

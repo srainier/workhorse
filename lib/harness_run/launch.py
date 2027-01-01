@@ -6,7 +6,7 @@ brief. Every trust anchor of spec section 9.6 is applied here.
 import os
 
 from . import anchors, briefs, commands, locations, roots
-from .errors import HarnessError
+from .errors import HarnessError, LaunchRefusal
 
 
 def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
@@ -14,6 +14,8 @@ def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
     """`args` from `anchors.parse_launch_args`. Raises UsageError, LaunchRefusal
     (with a category), AlreadyExists or HarnessError. `interpreter` is (executable,
     base_prefix) for tests; by default the Python running this."""
+    if locations.vendored_snapshot(harness_repo):
+        raise LaunchRefusal("vendored Workhorse permits only native Claude runs")
     environ = os.environ if environ is None else environ
     temps = anchors.temp_directories(environ)
     home = anchors.home_directory()
@@ -26,6 +28,8 @@ def prepare(args, brief_path, environ=None, harness_repo=locations.HARNESS_REPO,
     anchors.check_trusted_files("the Python running the launcher", python_files,
                                 data_root, temps)
     config = anchors.read_config(data_root)
+    if "vendored" in config:
+        raise LaunchRefusal("vendored data roots permit only native Claude runs")
     harness_path = anchors.configured_harness_path(config) or harness_repo
     launcher = anchors.launcher_paths(harness_repo, harness_path)
     clis = anchors.configured_clis(config)

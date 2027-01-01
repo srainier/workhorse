@@ -36,6 +36,10 @@ def data_root(flag=None, environ=None):
         raise HarnessError("cannot make the data root path absolute")
 
 
+def vendored_snapshot(repo):
+    return os.path.lexists(os.path.join(repo, "VENDORED"))
+
+
 class Job:
     """A job directory that has been checked to lie at projects/<p>/jobs/<job>."""
 

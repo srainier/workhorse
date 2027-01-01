@@ -185,6 +185,13 @@ def build_parser():
     commands = parser.add_subparsers(
         dest="command", metavar="COMMAND", required=True, parser_class=_Parser
     )
+    if locations.vendored_snapshot(locations.HARNESS_REPO):
+        from . import checkpoint
+        save = commands.add_parser("checkpoint", help="save a vendored job on its recorded branch")
+        save.add_argument("--job", required=True)
+        save.add_argument("--branch", required=True)
+        save.add_argument("--push", action="store_true", help="authorize push to origin")
+        save.set_defaults(handler=checkpoint.save)
     _add_resolve(commands)
     _add_init(commands)
     _add_check_sandbox(commands)
@@ -202,6 +209,8 @@ def _launch_main(subcommand, argv, out):
     """`start` and `run`. Their command line is parsed by hand, not by argparse: the Codex
     rule fixes its prefix (spec sections 8.1, 9.7)."""
     args = anchors.parse_launch_args(subcommand, argv)
+    if locations.vendored_snapshot(locations.HARNESS_REPO):
+        raise HarnessError("vendored Workhorse permits only native Claude runs")
     if subcommand == "start":
         outcomes = lifecycle.start_briefs(args)
         for outcome in outcomes:
@@ -236,6 +245,9 @@ def main(argv, out=None, err=None):
         if command in anchors.LAUNCH_SUBCOMMANDS:
             return _launch_main(command, argv[1:], out)
         args = build_parser().parse_args(argv)
+        if (locations.vendored_snapshot(locations.HARNESS_REPO)
+                and args.handler in (_cmd_init, _cmd_check_sandbox)):
+            raise HarnessError("use the standalone checkout for init and check-sandbox")
         return args.handler(args, out)
     except (_UsageError, anchors.UsageError) as error:
         text = str(error)
