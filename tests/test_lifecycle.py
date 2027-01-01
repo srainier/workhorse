@@ -563,11 +563,13 @@ class Progress(S.LifecycleCase):
         self.assertGreater(size, 9 * 1024 * 1024)
 
     def test_deeply_nested_events_are_ignored(self):
-        deep = "[" * 100000 + "]" * 100000
+        # Past every supported interpreter's JSON nesting limit (which differs by version).
+        depth = 100000
+        deep = "[" * depth + "]" * depth
         self.scenario({"*": [c_init(), {"raw": deep + "\n"},
                              {"raw": '{"type":"assistant","message":{"content":[{"type":'
-                                     '"tool_use","name":"Bash","input":' + "{\"a\":" * 5000 +
-                                     "1" + "}" * 5000 + "}]}}\n"},
+                                     '"tool_use","name":"Bash","input":' + "{\"a\":" * depth +
+                                     "1" + "}" * depth + "}]}}\n"},
                              c_tool("Bash", command="after")] + S.claude_success()[2:]})
         brief = self.brief("work", "claude")
         self.run_fg(brief)

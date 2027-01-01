@@ -633,6 +633,11 @@ From the repository root. These use stand-in CLIs and no model usage:
 /usr/bin/python3 -m unittest discover -s tests
 ```
 
+The suite runs on macOS and Linux. Some tests skip, each with its reason (`-v` shows them):
+the `sandbox-exec` checks outside macOS, the live-worktree checks unless this checkout is a
+linked worktree, and, as root, the checks that need file permissions to restrict the user.
+Run it as a normal user to cover those.
+
 Opt-in checks against the **real** CLIs use your model usage. Run them in an ordinary
 terminal:
 

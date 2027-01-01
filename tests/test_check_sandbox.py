@@ -12,6 +12,23 @@ import support
 from harness_run import sandboxcheck
 
 
+def permissions_ignored():
+    """Whether this user can write a file that has no write permission (root can)."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "read-only")
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o444))
+        try:
+            os.close(os.open(path, os.O_WRONLY))
+        except PermissionError:
+            return False
+        return True
+
+
+PERMISSIONS_IGNORED = permissions_ignored()
+NEEDS_PERMISSIONS = "needs file permissions that restrict this user (root ignores them)"
+needs_permissions = unittest.skipIf(PERMISSIONS_IGNORED, NEEDS_PERMISSIONS)
+
+
 class PureCheck(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="harness-check-"))
@@ -64,6 +81,14 @@ class PureCheck(unittest.TestCase):
     def check(self, writable=()):
         return sandboxcheck.check_sandbox(self.repo, self.root, self.home, [self.codex], writable)
 
+    def check_apart_from_permissions(self, writable=()):
+        """`check`, for tests of something else: where permissions restrict nothing, the
+        locked-down tree itself is reported as writable, so those lines are left out."""
+        problems = self.check(writable)
+        if PERMISSIONS_IGNORED:
+            problems = [p for p in problems if not p.startswith("writable: ")]
+        return problems
+
     def snapshot(self):
         found = {}
         for top, dirs, files in os.walk(self.tmp):
@@ -76,9 +101,14 @@ class PureCheck(unittest.TestCase):
 
     def test_locked_down_passes_and_changes_nothing(self):
         before = self.snapshot()
-        self.assertEqual(self.check([self.writable]), [])
+        problems = self.check([self.writable])
         self.assertEqual(self.snapshot(), before)
+        with self.subTest("the locked-down tree passes"):
+            if PERMISSIONS_IGNORED:
+                self.skipTest(NEEDS_PERMISSIONS)
+            self.assertEqual(problems, [])
 
+    @needs_permissions
     def test_each_writable_file_is_named(self):
         for rel in ("repo/bin/harness-run", "repo/lib/harness_run/sub/b.py", "data/config.md",
                     "home/.codex/config.toml", "home/.codex/hooks.json",
@@ -104,13 +134,17 @@ class PureCheck(unittest.TestCase):
         with open(cache, "w") as handle:
             handle.write("db")
         self.assertEqual(len(sandboxcheck.xcrun_cache_notes(temp)), 1)
-        os.chmod(cache, 0o444)
-        os.chmod(temp, 0o555)
-        self.assertEqual(sandboxcheck.xcrun_cache_notes(temp), [])
         with open(cache) as handle:
             self.assertEqual(handle.read(), "db")
         self.assertEqual(sandboxcheck.xcrun_cache_notes(None), [])
+        with self.subTest("a locked cache gives no note"):
+            if PERMISSIONS_IGNORED:
+                self.skipTest(NEEDS_PERMISSIONS)
+            os.chmod(cache, 0o444)
+            os.chmod(temp, 0o555)
+            self.assertEqual(sandboxcheck.xcrun_cache_notes(temp), [])
 
+    @needs_permissions
     def test_each_creatable_directory_is_named_and_probe_removed(self):
         for rel in ("repo", "repo/bin", "repo/lib", "repo/lib/harness_run", "data",
                     "data/runtime", "home/.codex/rules"):
@@ -123,6 +157,7 @@ class PureCheck(unittest.TestCase):
                 self.assertFalse([n for n in os.listdir(path) if "check-sandbox" in n])
                 os.chmod(path, 0o555)
 
+    @needs_permissions
     def test_missing_rules_directory_checks_codex_itself(self):
         os.chmod(self.codex, 0o755)
         rules = os.path.join(self.codex, "rules")
@@ -133,6 +168,7 @@ class PureCheck(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("created in %s" % self.codex, problems[0])
 
+    @needs_permissions
     def test_codex_home_is_probed_even_with_rules(self):
         os.chmod(self.codex, 0o755)
         problems = self.check()
@@ -151,6 +187,7 @@ class PureCheck(unittest.TestCase):
                                               self.home, [self.codex])
         self.assertTrue(any("has no bin/harness-run" in p for p in problems), problems)
 
+    @needs_permissions
     def test_harness_git_directory(self):
         os.chmod(self.repo, 0o755)
         git_dir = os.path.join(self.repo, ".git")
@@ -190,10 +227,14 @@ class PureCheck(unittest.TestCase):
             self.assertIn(path, files)
         for path in (entry, common, os.path.join(common, "hooks")):
             self.assertIn(path, directories)
-        self.assertEqual(self.check(), [])
-        os.chmod(os.path.join(self.repo, ".git"), 0o644)
-        self.assertIn(os.path.join(self.repo, ".git"), self.check()[0])
+        with self.subTest("only a writable .git file is reported"):
+            if PERMISSIONS_IGNORED:
+                self.skipTest(NEEDS_PERMISSIONS)
+            self.assertEqual(self.check(), [])
+            os.chmod(os.path.join(self.repo, ".git"), 0o644)
+            self.assertIn(os.path.join(self.repo, ".git"), self.check()[0])
 
+    @needs_permissions
     def test_symlinked_config_is_checked_through_the_link(self):
         target = os.path.join(self.writable, "real-config.md")
         with open(target, "w") as handle:
@@ -208,19 +249,25 @@ class PureCheck(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn(config, problems[0])
 
+    @needs_permissions
     def test_writable_paths_must_be_writable(self):
         self.allow([self.tmp])
-        problems = self.check([self.repo, os.path.join(self.tmp, "nope")])
-        self.assertEqual(len(problems), 2, problems)
+        problems = self.check([self.repo])
+        self.assertEqual(len(problems), 1, problems)
         self.assertIn("not writable: %s" % self.repo, problems[0])
-        self.assertIn("does not exist", problems[1])
+
+    def test_writable_paths_must_exist(self):
+        self.allow([self.tmp])
+        problems = self.check_apart_from_permissions([os.path.join(self.tmp, "nope")])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("does not exist", problems[0])
         file_path = os.path.join(self.writable, "f")
         with open(file_path, "w") as handle:
             handle.write("")
-        self.assertEqual(self.check([file_path, self.writable]), [])
+        self.assertEqual(self.check_apart_from_permissions([file_path, self.writable]), [])
 
     def refused_by_list(self, paths, needle):
-        problems = self.check(paths)
+        problems = self.check_apart_from_permissions(paths)
         self.assertEqual(len(problems), len(paths), problems)
         for path, problem in zip(paths, problems):
             self.assertTrue(problem.startswith("not allowed: "), problem)
@@ -231,7 +278,7 @@ class PureCheck(unittest.TestCase):
     def test_writable_inside_a_listed_root(self):
         below = os.path.join(self.writable, "below")
         os.mkdir(below)
-        self.assertEqual(self.check([self.writable, below]), [])
+        self.assertEqual(self.check_apart_from_permissions([self.writable, below]), [])
 
     def test_writable_outside_the_listed_roots(self):
         sibling = self.writable + "-evil"
@@ -268,7 +315,7 @@ class PureCheck(unittest.TestCase):
         outward = os.path.join(self.writable, "outward")
         os.symlink(outside, outward)
         self.refused_by_list([outward], "not inside any directory")
-        self.assertEqual(self.check([inward]), [])
+        self.assertEqual(self.check_apart_from_permissions([inward]), [])
 
     def test_a_root_that_is_a_link_is_refused(self):
         link = os.path.join(self.tmp, "rootlink")
@@ -280,7 +327,7 @@ class PureCheck(unittest.TestCase):
         for roots in (None, [], "not a list"):
             with self.subTest(roots=roots):
                 self.allow(roots)
-                self.assertEqual(self.check(), [])
+                self.assertEqual(self.check_apart_from_permissions(), [])
 
     def test_fifo_does_not_hang(self):
         fifo = os.path.join(self.writable, "fifo")

@@ -166,7 +166,9 @@ class WorkspaceRoots(L.ScratchCase):
         live = "/Users/shane/air/harness"
         cases = [
             (L.REPO, "launcher"),
-            (os.path.dirname(L.REPO), "launcher"),
+            # A checkout directly in home: its parent is home, which is refused as such.
+            (os.path.dirname(L.REPO), "home" if os.path.dirname(L.REPO) == home
+             else "launcher"),
             (home, "home"),
             (os.path.join(home, ".codex"), "~/.codex"),
             (os.path.join(home, ".claude"), "~/.claude"),

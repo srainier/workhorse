@@ -1,5 +1,6 @@
 import io
 import os
+import shutil
 from unittest import mock
 
 import support
@@ -202,8 +203,15 @@ class LocationTest(support.RootCase):
                      os.path.join(self.tmp, "x"), "/TMP/harness-x"):
             if root.startswith("/TMP") and not os.path.exists("/TMP"):
                 continue  # a case-sensitive file system
-            self.refused(root, "temporary directory")
-            self.assertFalse(os.path.exists(root))
+            with self.subTest(root=root):
+                if root.startswith("/private/tmp/") and \
+                        os.path.realpath("/tmp") != "/private/tmp":
+                    self.skipTest("/private/tmp is a temporary directory only where /tmp "
+                                  "links to it (macOS)")
+                if not os.path.exists(root):  # a failure here must not leave it behind
+                    self.addCleanup(shutil.rmtree, root, True)
+                self.refused(root, "temporary directory")
+                self.assertFalse(os.path.exists(root))
 
     def test_the_command_refuses_a_temporary_directory(self):
         done = self.launcher("init", "--data-root", os.path.join(self.tmp, "x"))
