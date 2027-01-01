@@ -89,6 +89,10 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
   selects push (default, approved origin branch only), local commit or manual
   in HARNESS.md. Checkpoint exit 4 means the eligible files were saved but
   the listed changes remain local. Permit recovery under orchestrator.md §2.
+  Before recording task success in push or local mode, checkpoint while the
+  task is running. Log unsaved application paths or missing deliverables and
+  checkpoint the warning. Require recovery and verification before marking
+  the task done, even in a fresh checkout (orchestrator.md §6 and §8).
   Other nonzero exits stop new launches pending recovery.
 - **Config**: `<data root>/config.md`. Its frontmatter records where the harness repo is,
   where the CLIs are, which directories may hold workspaces (`allowed_workspace_roots`,

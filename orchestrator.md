@@ -279,8 +279,12 @@ New or resumed, from either runtime, do these in order (spec §11.2):
 
 1. Do *Session setup* (section 2). Read `project.md` and `job.md`.
    For a vendored resume verify the recorded branch, retry failed checkpoints
-   (§2) and check for stale references. Exit 4 permits recovery of the unfinished
-   step with a brief identifying the local edits. Preserve all unrelated files. Status requests never save.
+   (§2) and check for stale references. Status requests never save.
+   Check the job log for an unresolved completion check (§8). A clean new clone
+   cannot prove that omitted files were committed. Have the recovery worker
+   verify the intended changes against the task and work report, including any
+   listed paths. Recover missing work and commit it before repeating the check.
+   Preserve unrelated edits and follow normal halt and review rules.
 2. **Finish unfinished supersedes** (section 9), whatever the job's status:
    - For each path in `halt.superseded` that doesn't exist yet: rename what is still current
      of that step to the names that path implies.
@@ -518,6 +522,14 @@ rejection with no type), or no row clearly applies, start a decider for that cas
     something.
   - `poor-attempt` with none left → set the task `rejected`, write `record.md`, halt with
     `attempts-exhausted`.
+- **Before task completion (vendored push or local mode):** Keep the task
+  `running`. Log "completion check pending" with the task ID and checkpoint (§2)
+  before writing a successful record, even when the worker reported success.
+  If exit 4 lists unsaved application changes or missing deliverables, log the
+  affected paths in job.md and checkpoint once more to preserve that warning.
+  Keep the task open for recovery (§6). Never infer success from a clean retry
+  in another checkout. Disposable caches alone need not block completion.
+  Once the work is verified and saved, log "completion check passed".
 - **Task done:** write `record.md` from `templates/record.md`, set the task `done`, and if
   it was `000-plan`, publish the plan.
 
