@@ -237,3 +237,13 @@ intact and start new jobs for remaining work.
 4. Merge the checkpoint policy, environment notes and CLAUDE.md block. Replace old
    absolute paths and manual Git procedures. Commit and test a new small job on
    a dedicated branch, then verify its first checkpoint from a fresh clone.
+
+### Planning and timing on upgrade
+
+Recheck version 1 overrides against the current §14 planning and limit rules,
+including independent contract review. Prefer role_models for model selection.
+The orchestrator records native observations inside each job in timing.json.
+The normal job checkpoint includes this file. Treat ignored timing evidence as
+an incomplete save. On recovery use the restored journal and record resume
+before dispatch. A different boot can preserve sequence without preserving
+elapsed time. Leave old records alone and never backfill from provider times.

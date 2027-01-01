@@ -126,6 +126,9 @@ class VendorTest(support.RootCase):
         path = project / "project.md"
         path.write_text(path.read_text().replace("role_models: {}", "role_models: {worker: opus}"))
         self.assertIn(b"model: opus", subprocess.check_output(command))
+        task.write_text(support.document({"type": "planner"}))
+        path.write_text(path.read_text().replace("worker: opus", "planner: opus"))
+        self.assertIn(b"model: opus", subprocess.check_output(command))
         path.write_text(path.read_text().replace('path: ".."', 'path: "/old/location"'))
         self.assertIn(b"workspace", subprocess.run(command, capture_output=True).stderr)
         path.write_text(path.read_text().replace('path: "/old/location"', 'path: ".."'))
@@ -227,6 +230,9 @@ class CheckpointTest(support.RootCase):
         return result.stdout
 
     def test_first_push_retry_and_reclone(self):
+        command = [self.cmd[0], "timing", "--job", self.job_path, "--data-root",
+                   self.repo / "harness"]
+        subprocess.check_output(command + ["pause"])
         self.assertIn("Resume prompt", self.save())
         self.assertEqual(self.git("rev-parse", "@{u}"), self.git("rev-parse", "HEAD"))
         (self.repo / "worker").write_text("code")
@@ -245,6 +251,7 @@ class CheckpointTest(support.RootCase):
         clone = Path(self.tmp) / "clone"
         self.git("clone", "-qb", "job-demo", self.remote, clone)
         for path in (self.project / "handoff.md", self.project / "context/info.md",
+                     self.job_path / "timing.json",
                      self.job_path / "request.md", self.repo / "worker"):
             self.assertEqual((clone / path.relative_to(self.repo)).read_bytes(), path.read_bytes())
 

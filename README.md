@@ -673,3 +673,19 @@ removes) probe files, also in `~/.codex` and the repo's git directory.
 
 Each job records the harness commit it was created under (`harness_version` in `job.md`),
 so commit changes to the harness before starting jobs that should use them.
+
+## Plan checks and runner timing
+
+Review version 1 overrides against §14 again on upgrade, including the
+[planning exercise](docs/planning-acceptance.md) and individual limit rulings.
+The orchestrator supplies planning checks even to custom roles. A version
+declaration cannot establish that a role follows its instructions.
+
+Use `bin/harness-run timing --job DIR --data-root ROOT show` to inspect
+orchestrator observations. Intervals give start and end sequence, class and
+milliseconds. Null durations are unmeasurable and excluded from all sums.
+Active measures observed dispatch through completion, including notification
+latency. Parallel runs overlap in aggregate_ms only. Waiting requires explicit
+wait/ready boundaries without runs. Pause requires pause/resume. Other gaps
+stay unknown. Wall timestamps are diagnostic. See docs/spec.md §13 for
+recovery and clock limits. Old jobs need no conversion or backfill.

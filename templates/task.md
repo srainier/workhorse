@@ -38,9 +38,14 @@ What this task achieves, and why it matters to the job.
 What to do, in enough detail that a worker starting with only this file, its inputs and
 context can do it.
 
+## Contracts
+
+Name input producers, prerequisite checks, owned output paths, interface, schema,
+behavior and downstream consumers. Identify any shared edits.
+
 ## Done when
 
-- Concrete, checkable criteria. Reviewers judge against these.
+- Verification steps and concrete expected results. Reviewers judge against these.
 
 ## Answers
 

@@ -22,6 +22,7 @@ started: 2026-11-25T14:35
 2. Read the task: `tasks/001-example/task.md`.
 3. <Run-specific notes, for example:>
    - Review focus: <focus>                                  (review runs)
+   - For plan work and independent plan review include the Planning checks from orchestrator.md.
    - Previous round's reviews: <paths>                      (work runs, round 2+)
    - Decider rulings to follow: <path>                      (work runs after a decider)
    - Rejected attempt: read these reasons: <paths>; don't read the rejected output or the

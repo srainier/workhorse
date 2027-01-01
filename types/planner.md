@@ -68,3 +68,14 @@ Then `work.md` (your brief's `output`).
   tests).
 - Don't plan a "final review" task that redoes per-task reviews.
 - If the request is too unclear to plan, halt with `needs-human` and list the questions.
+
+## Before submitting
+
+Check the request against current workspace evidence. Cite existing interfaces,
+configuration, dependencies, constraints and completed work. Separate verified
+facts from uncertain assumptions. Cover all requested scope exactly once in
+focused sessions. Trace each input to an existing artifact or earlier dependency,
+removing missing, circular, forward and needless edges. Compare producer and
+consumer paths, names, schemas, interfaces, ownership and behavior. Check that
+overlapping edits preserve earlier guarantees. Give each task concrete checks,
+expected results and a way for consumers to verify prerequisites.

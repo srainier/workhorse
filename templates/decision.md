@@ -25,3 +25,9 @@ recurrence across rounds and tasks, including at the limit.
 ## Reasoning
 
 Why this decision.
+
+At the limit give each critical and high a job-relative citation, action
+(carry, reject, halt or dismiss) and individual reason. Dismiss only proven
+false positives and list them in dismissed_findings. A typed reviewer rejection
+is binding. Document each open issue with reject in that case. Include the
+recurrence assessment from round two.

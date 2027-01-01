@@ -37,3 +37,10 @@ no rejection, proceed. Apply harness:docs/spec.md §14 in one decision.
 Your decision (`decision.md`), following `harness:templates/decision.md`. Deliver it as
 your brief's `output_mode` says (`harness:docs/runs.md`): `write` the file, or `return` it
 as your final response without writing anything.
+
+At the limit on ordinary tasks halt only for unresolved ambiguity.
+At the limit give each critical and high a job-relative citation, action
+(carry, reject, halt or dismiss) and individual reason. Dismiss only proven
+false positives and list them in dismissed_findings. A typed reviewer rejection
+is binding. Document each open issue with reject in that case. Include the
+recurrence assessment from round two.

@@ -88,3 +88,7 @@ record it.
 
 Do your task and nothing more. If you notice problems outside it, note them; don't fix
 them.
+
+Only the orchestrator records observations in job-root timing.json. Never edit
+it or run timing commands as a subagent. Your finished timestamp is separate
+from when the orchestrator observes completion.
