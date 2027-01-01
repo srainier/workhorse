@@ -17,9 +17,11 @@ Handle failed, halted or interrupted reviews and explicit rejection first. Route
 | Condition | Required action |
 |---|---|
 | Round limit reached, including a one-round task | Apply R02a. From round two, include the recurrence assessment in the same ruling. |
-| Round two or later | Send every open critical and high to one decider. Identify recurring causes across rounds or tasks. For criticals, revision is mandatory and the decider prescribes the general fix and regression cases. For highs, prescribe a fix or justify deferral. |
+| Round two or later | Send every open critical and high to one decider. Identify recurring causes across rounds or tasks. For criticals, revision is mandatory and the decider prescribes the general fix and regression cases. For highs on ordinary tasks, prescribe a fix or justify deferral. |
 | Round one with a critical or high flagged as non-repairable | Send the round to a decider. Criticals still require revision while rounds remain. |
 | Other first rounds | Revise automatically. The worker answers every critical and high. |
+
+For plans, the decider cannot defer high findings. While rounds remain, the planner must revise the plan to address each one.
 
 Reviewers may list non-repairable IDs in the optional frontmatter field `non_repairable` (e.g. `[H1]`). Explain each in the review body. Omission means all findings are repairable. The decider brief lists all earlier reviews of this task and findings carried by completed tasks in the job, using existing record citations.
 
