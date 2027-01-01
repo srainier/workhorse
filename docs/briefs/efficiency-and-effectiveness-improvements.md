@@ -6,7 +6,7 @@ Reduce avoidable work while preserving independent review, recoverable job state
 
 - Update [the specification](../spec.md) before changing behavior. Start with review decisions. For R04 authorize mechanical state changes only. For R06 define amendments to frozen plans. The orchestrator applies rules and leaves judgment to runs.
 - Before any code change, establish a passing baseline on a supported non-root runner. Resolve environment failures or document narrow skips for demonstrably unsupported probes.
-- On upgrade, verify that resolved planner, worker, reviewer and decider instructions reflect the new rules, including project overrides. Preserve historical records.
+- On upgrade, verify that resolved planner, worker, reviewer and decider instructions reflect the new rules, including project overrides. In vendored projects, replace type overrides that differ only by model with `role_models`. Preserve historical records.
 
 ## 1. Audit jobs and simplify review decisions
 
@@ -38,7 +38,7 @@ Reviewers may list non-repairable IDs in the optional frontmatter field `non_rep
 
 | ID | Requirement | Acceptance check | Requires |
 |---|---|---|---|
-| R04 | Generate briefs, record outcomes and advance job state through repeatable commands. | Replay an interrupted transition without duplicating records or losing retries and superseded runs. | R03 |
+| R04 | Generate briefs, record outcomes and advance job state through repeatable commands. In vendored mode, save through the existing `checkpoint` command and preserve its completion check. | Replay an interrupted transition without duplicating records or losing retries and superseded runs. | R03 |
 | R01 | Qualify finding IDs by review path. Track critical, high and explicitly promoted findings. Only a later reviewer or decider may link duplicates after independent review. | Linked reports retain both original citations. | — |
 | R09 | Reissue every reviewer role with the same type, focus and its own earlier reviews. Target changes, earlier findings and affected controls. Broaden coverage when boundaries change. | A previously clean role returns on revision and checks the changed boundary. | R01 |
 | R11 | Add a short `checks` list to `work.md` with command, revision, outcome and evidence reference. | Passed, failed, blocked and unrun checks remain distinguishable. | — |
@@ -49,14 +49,14 @@ Reviewers may list non-repairable IDs in the optional frontmatter field `non_rep
 
 | ID | Requirement | Acceptance check | Requires |
 |---|---|---|---|
-| R16 | Define delegated scope and owner-only actions. Log authority, ruling and rationale. | Missing, ambiguous or out-of-scope authority halts the job for the owner. | — |
-| R02b | Use commands to maintain project-level `obligations.md` with citations, severity history, owner, disposition, blocking condition and closure evidence. | Completing a task or approving its report leaves the risk open until closure evidence is recorded. | R01, R02a, R04, R16 |
-| R05 | Let projects name successor jobs and checkpoints. Include applicable open obligations in plans, briefs and handoffs. Surface unassigned items to the owner. | A deferred finding blocks its named checkpoint until the condition is met. | R02b |
+| R16 | Define delegated scope and owner-only actions. Keep the owner's rules in `project.md`. Log authority, ruling and rationale in a project-level `decisions.md`, which `checkpoint` also saves. | Missing, ambiguous or out-of-scope authority halts the job for the owner. | — |
+| R02b | Use commands to maintain project-level `obligations.md` with citations, severity history, owner, disposition, blocking condition and closure evidence. Store it beside `project.md`, not in `context/`. Extend `checkpoint` to save it. | Completing a task or approving its report leaves the risk open until closure evidence is recorded. | R01, R02a, R04, R16 |
+| R05 | Let projects name successor jobs and milestones, including releases. Include applicable open obligations in plans, briefs and handoffs. Surface unassigned items to the owner. | A deferred finding blocks its named milestone until the condition is met. | R02b |
 | R06 | Append authorized amendments with scope, superseded instructions and rechecks. Preserve the original plan. | The next brief applies the change and its output confirms it. Urgent changes halt work before safe supersession and reissue. | R04, R16 |
 
 ## 4. Recover sessions and measure results
 
 | ID | Requirement | Acceptance check | Requires |
 |---|---|---|---|
-| R07 | Record the orchestrating session in `job.md`. A different session must obtain owner confirmation that the previous session ended before launching or superseding any run. Reconcile partial work, approvals and next action on takeover. | Elapsed time alone never authorizes takeover. Record confirmation and the new session before acting. | R06 |
+| R07 | Record the orchestrating session in `job.md`. A different session must obtain owner confirmation that the previous session ended before launching or superseding any run. Reconcile partial work, approvals and next action on takeover. Build on vendored branch and resume checks. Treat a rejected push as a sign that another session may be active. | Elapsed time alone never authorizes takeover. Record confirmation and the new session before acting. | R06 |
 | R14 | Compare first-round work, rework, reviews, decisions, verification, waiting, usage and outstanding risks across jobs. | Totals reconcile to source records, show usage coverage and distinguish linked defects from individual reports. | R05, R12b, R15 |
