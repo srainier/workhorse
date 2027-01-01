@@ -36,6 +36,7 @@ class Success(S.LifecycleCase):
         status = self.status_json()
         self.assertEqual(status["state"], "succeeded")
         self.assertEqual(status["exit_code"], 0)
+        self.assertLessEqual(status["runner_spawn"][0], status["runner_exit"][0])
         self.assertRegex(status["finished"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
         self.assertRegex(status["run_id"], r"^\d{8}-\d{6}-[0-9a-f]{8}$")
         # What the CLI got: the command in command.txt, the prompt in prompt.md.

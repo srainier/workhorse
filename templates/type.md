@@ -1,5 +1,5 @@
 ---
-review_rules_version: 1
+review_rules_version: 2
 name: example-type
 description: One line on what this type of run does. The planner reads this to choose types.
 model: sonnet                    # flat model; set by a person when defining the type

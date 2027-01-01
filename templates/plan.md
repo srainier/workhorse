@@ -39,3 +39,9 @@ Why the tasks are ordered this way. Note any workspace files several tasks touch
 ## Risks
 
 What could go wrong, and how the plan guards against it.
+
+## Evidence and contracts
+
+Cite verified workspace facts and separate assumptions. Map request items to
+tasks, each producer to its consumers and prerequisite checks. Explain schema,
+path and ownership agreement and how later edits preserve earlier guarantees.

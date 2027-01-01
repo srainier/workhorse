@@ -136,7 +136,8 @@ command, or change a provider or setting to get past an error.** Never use any
 | Command (type it exactly) | When |
 |---|---|
 | `<harness>/bin/harness-run audit --job <job dir>` | requested read-only audit |
-| `<harness>/bin/harness-run review-route --round R --max-rounds MAX [flags]` | apply section 8 after review classification |
+| `<harness>/bin/harness-run timing --data-root <data root> --job <job dir> EVENT [flags]` | see Runner observations before dispatch or recovery |
+| `<harness>/bin/harness-run review-route --job DIR --task ID --round R --max-rounds MAX [flags]` | apply section 8 after review classification |
 | `<harness>/bin/harness-run resolve --data-root <data root> --job <job dir> --task <id> --kind work\|review\|decide --orchestrator <runtime> [--reviewer <name>] [--work-brief <path>] [--no-native-effort]` | before every brief |
 | `<python3> -I <harness>/bin/harness-run start --data-root <data root> [--no-path-lookup] <brief>...` | start CLI runs in the background |
 | `<python3> -I <harness>/bin/harness-run run --data-root <data root> [--no-path-lookup] <brief>` | one CLI run in the foreground (only if `start` doesn't survive) |
@@ -183,7 +184,7 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
 **`resolve`** prints `provider`, `model`, `effort`, `launch`, `launch_reason` and
 `type_file`. Non-zero exit: halt with `error`, its message in `halt.detail`.
 
-- On upgrade, resolve checks `review_rules_version: 1` in every selected type.
+- On upgrade, resolve checks `review_rules_version: 2` in every selected type.
   On failure ask the owner to reconcile the named instructions with §14 before
   marking them current. Move vendored model-only overrides to `role_models`.
   Preserve historical records.
@@ -257,6 +258,22 @@ estimate one.
 - **Resume a job**: see *Starting a session on a job*.
 - **Status**: report from `job.md` (and `status` for running CLI runs).
 
+### Planning checks
+
+Pass these instructions in every 000-plan work and review brief, including
+overrides under review_rules_version 2. The independent reviewer must repeat
+the checks against original evidence and report incompatible contracts as
+high or critical with both task citations. The orchestrator only routes results.
+
+Check the request against current workspace evidence. Cite existing interfaces,
+configuration, dependencies, constraints and completed work. Separate verified
+facts from uncertain assumptions. Cover all requested scope exactly once in
+focused sessions. Trace each input to an existing artifact or earlier dependency,
+removing missing, circular, forward and needless edges. Compare producer and
+consumer paths, names, units, field types, schemas, interfaces, ownership and behavior. Check that
+overlapping edits preserve earlier guarantees. Give each task concrete checks,
+expected results and a way for consumers to verify prerequisites.
+
 ## Starting a job
 
 1. Create `<job dir>`; the job ID is `YYYYMMDD-HHMM-<slug>`.
@@ -281,7 +298,7 @@ estimate one.
 
      Otherwise write no provider fields. Wishes about later tasks stay in `request.md` for
      the planner.
-5. Vendored only, checkpoint the request, job.md and planning task now (§2),
+5. Record timing resume. Vendored only, checkpoint the request, job.md and planning task now (§2),
    before launching the planner. Then run the loop.
 
 ## 6. Starting a session on a job
@@ -308,7 +325,12 @@ New or resumed, from either runtime, do these in order (spec §11.2):
      named `...superseded-<cause>-<time>...` with no matching
      `<name>.brief.superseded-<cause>-<time>.md`: rename what is still current of that step
      with the same `<cause>-<time>`.
-3. **Check the status:**
+3. **Check the status:** Before accepting done, check unpublished 000-plan
+   records and record.unpublished-* archives if no downstream tasks exist.
+   Finish interrupted restoration at the archived round with job and task
+   running. Never restore over a newer valid record or an explicit reset.
+   For an active continuation record timing resume (recover instead after a
+   clone or rollback), once per session. Status-only requests issue neither.
 
    | `job.md` | The user | Do |
    |---|---|---|
@@ -327,6 +349,9 @@ New or resumed, from either runtime, do these in order (spec §11.2):
    `output/` → `output.reset-<time>/` and `record.md` → `record.reset-<time>.md` (those that
    exist), and log it. The task starts again at attempt 1, round 1. Never set a task with
    files back to `pending` yourself.
+   Before accepting a done record for running 000-plan in step 5, apply
+   the publication guard, including archive and restore on a blocked route.
+   Never infer approval from record status alone.
 5. **Match `job.md` to the files, for the `running` task only:** attempt and round from
    the latest `attempts/NN/rounds/RR/`, and `done` if its `record.md` says `status: done`.
    If it says `status: rejected`, set the task `rejected` and halt (section 10) as for a
@@ -339,6 +364,55 @@ New or resumed, from either runtime, do these in order (spec §11.2):
 7. **Classify** every current brief of the round and act (section 7). A native run from an
    earlier session is not running any more: judge it by its files.
 8. Run the loop.
+
+### Runner observations
+
+Use `harness-run timing --data-root ROOT --job DIR EVENT` in the orchestrator
+sandbox only. Serialize observations. Use show for a read-only summary,
+show --detail for events and intervals, and probe to check clock availability
+inside the actual sandbox. Timing errors or missing clocks are warnings.
+Report them, continue normal classification and checkpointing, and leave
+missing time unknown. Never delete or replace damaged evidence to proceed.
+After owner archival of a damaged or foreign journal start a fresh segment.
+Do not complete tokens from a lost segment.
+
+Record resume at creation and each new active session after branch checks.
+Never on status-only requests. Resume abandons outstanding observations,
+including recovered CLI runs. Continue waiting for them without reissuing
+or completing abandoned tokens. Record pause only for an explicit stop
+or halt when quiescent, immediately before the final save. Never pause for
+routine checkpoints, including long runs, or resume just because a save
+returned. On clone or rollback use recover instead of resume, treating the
+boundary as unknown even after a pause. Use wait then ready around explicit
+idle waits without runs.
+
+Before each dispatch record launch --brief JOB-RELATIVE-PATH --source cli|native.
+Use the returned random run token for complete --run TOKEN on first observed
+terminal result, interrupt --run TOKEN on uncertain or refused dispatch or
+interruption. Preserve token and original and superseded paths in job.md.
+Never infer timestamps from provider reports. No run or escalated command
+writes timing.json. CLI supervisors record runner process bounds in their
+own status.json. Complete imports those bounds before supersession.
+
+timing.json is an ordered array with contiguous sequence from one, original
+job and brief identities and version 2 on new events. Preserve legacy entries
+without inventing observations. Order ties by sequence. Use suspend-inclusive
+CLOCK_BOOTTIME on Linux and CLOCK_MONOTONIC on macOS, with awake clock
+comparison for suspend detection. Use Linux boot_id or macOS
+kern.bootsessionuuid. Wall time is diagnostic only. Unknown boot, incompatible
+domain or reversed readings invalidate spans across that boundary. Report
+null lengths and an unmeasured count separately from measurable totals.
+Compare dispatch-to-observation time separately from active coverage.
+CLI active covers only matched supervisor spawn-to-exit bounds, native active
+is an estimate for promptly observed runs up to 60 seconds. Longer native
+spans, suspected suspend, delayed polling outside process bounds, interrupted
+runs and gaps without matched evidence remain unknown unless independently
+covered. This measures elapsed execution, not CPU or model effort.
+Count active union once, aggregate per run separately. Count waiting or paused
+only inside matched wait/ready or pause/resume. No extrapolation past the last
+event. Use bounded locking, validated 8 MiB snapshots and synced atomic
+replacement. Retry identical terminal observations idempotently.
+
 
 ## 7. Runs
 
@@ -385,7 +459,15 @@ the decider alone.
    `launch`, `launch_reason` and `type_file` exactly from `resolve`. `reviewer:` is the
    reviewer's name for a review and `null` otherwise. Add the notes the template lists,
    including every superseded run of the step (section 9).
-5. **Launch.** For a group of several: first **all** the CLI runs, then all the native ones.
+5. **Launch.** Use the timing command in §3 with both roots for each
+   observation. Record launch --brief JOB-RELATIVE-PATH --source cli for
+   each CLI brief immediately before grouped start or foreground run, and
+   launch --brief JOB-RELATIVE-PATH --source native before each spawn.
+   Keep each returned run token separately, including retries. On refusal,
+   failed spawn, definitive non-start or uncertain dispatch record interrupt
+   --run TOKEN. Never count an unstarted brief as execution. Timing errors
+   are warnings only.
+   For a group of several: first **all** the CLI runs, then all the native ones.
    Spawn **every** native run of the group whatever `start` printed, even `refused`,
    `failed` or exit 3; then wait for all runs, then halt if one calls for it. (A native
    brief that is never spawned would later count as interrupted.)
@@ -406,6 +488,13 @@ the decider alone.
    never halt, while any run of the round is still running.
 
 ### Waiting and progress
+
+- On each wait, status, foreground return or native notification, record
+  timing complete --run TOKEN immediately for each newly terminal success
+  or failure that actually ran. Include reported halts. Do not wait for
+  other reviewers. Use interrupt --run TOKEN for lost or interrupted runs.
+  A temporarily not-started foreground command still in progress is pending.
+  Do not issue pause or resume around mid-job checkpoints.
 
 - **Vendored only:** for long runs use background subagents when available.
   Every 30 minutes, checkpoint (§2) at a quiet point with worker edits committed
@@ -447,6 +536,9 @@ the decider alone.
 
 ### Classifying
 
+Reconcile any remaining tokens using the same complete or interrupt rule
+before supersession. Never complete a token abandoned during recovery.
+
 **CLI brief:** use the `state` from `status`. Its output counts only when `succeeded`.
 
 **Native brief** (or an old brief with no `launch`): look at the output file.
@@ -466,7 +558,7 @@ or relaunch all the steps that are due, together as one group.
 
 | State | Halting? | Do |
 |---|---|---|
-| `succeeded`, output `status: halt` or `decision: halt` | yes, cause `halt` | halt (section 10) |
+| `succeeded`, output `status: halt` or `decision: halt` | yes, cause `halt` | first validate completed limit rulings (section 8), then halt (section 10) |
 | `succeeded` otherwise (a `verdict: reject` included) | no | use it |
 | `failed` | yes, cause `failed` | halt (section 10). No retry, no other provider |
 | `interrupted`, and a `<name>.brief.superseded-interrupted-*` already exists in its directory | yes, cause `interrupted` | halt (section 10) |
@@ -480,8 +572,8 @@ or relaunch all the steps that are due, together as one group.
 Repeat until the job is done or halted:
 
 1. **Pick the task.** First, if `000-plan` is `done` and `job.md` lists no other task, the
-   plan wasn't published: publish it (see *Publishing the plan*), keeping any `plan.md` or
-   `task.md` that already exists in the job. Then: if one is `running`, continue it.
+   plan wasn't published: publish it (see *Publishing the plan*), reusing only
+   verified byte-identical copies. Halt on any stale copy, even after resume. Then: if one is `running`, continue it.
    Otherwise take the first `pending` task (in plan order) whose `depends_on` are all
    `done`, and set it `running`, attempt 1, round 1. If every task is `done`, the job is
    **done**: set `status: done`, `current_task: null`, log it, checkpoint (§2, vendored only),
@@ -513,7 +605,7 @@ Apply the first row that matches:
 
 | # | Condition | Action |
 |---|---|---|
-| 1 | Explicit reject with a valid type | Rejection (blocked takes priority over poor-attempt) |
+| 1 | Explicit reject with a valid type | Rejection (blocked takes priority over poor-attempt). At the limit with open criticals or highs require one decider to document each before applying this rejection |
 | 2 | Malformed or ambiguous review or unclear case | One decider to resolve it |
 | 3 | No open critical or high | Task done |
 | 4 | At or beyond the limit, even round one | One decider for every open critical and high. Ordinary task: justify each carry and proceed, or reject. Plan: reject or halt for the owner |
@@ -536,18 +628,29 @@ or halt with a reason, including when resolving an untyped rejection. Require a
 general fix and regression cases for each critical being revised. For ordinary highs
 require a fix or justified deferral. At the limit with open findings follow row 4.
 
-After run classification, apply the table with `harness-run review-route --round R
---max-rounds MAX`. Pass `--plan` for 000-plan, `--critical` and/or `--high` for
-open findings, `--flagged` for a valid flag, `--ambiguous` for row 2 and
-`--rejection blocked|poor-attempt` for row 1. For a decider case, check even an
-existing successful ruling by passing `--decision revise|proceed|reject|halt` too.
-Keep the original triggers. If resolving ambiguity, first remove only explicitly
-dismissed findings from the open counts, retaining `--ambiguous`. A decider may
-dismiss a spurious finding only with a reason and its exact job-relative citation
-in decision frontmatter `dismissed_findings`. Never dismiss a real open issue.
-A stale decision cannot override a direct revision or rejection. A nonzero
-command exit halts with error. On a new decider request, wait for its output
-before checking for missing ruling entries.
+After classification use `harness-run review-route --job DIR --task ID
+--round R --max-rounds MAX` with current limits. Add --ambiguous if needed.
+Job mode derives the attempt from job.md, the review roster from task.md,
+flags and citations from every current assigned review, and the ruling from
+decision.md. Never transcribe reasons into shell arguments. Flag-only calls
+are diagnostic and cannot authorize limit decisions or plan publication.
+Use --recorded-plan for recovery as below. A nonzero exit stops publication.
+On missing reviews (review), complete or recover the missing steps first.
+If the roster or evidence is inconsistent, halt for repair. Never drop a role.
+
+Validate completed decisions including decision: halt before halting.
+In every decider brief require version 2 decision frontmatter. At the limit
+include rulings, a list of maps with finding (full job-relative review path
+plus #ID), action (carry, reject, halt or dismiss), and reason per critical
+and high. Include recurrence text from round two. For each dismissal at any
+round require matching dismissed_findings and a dismiss row with a reason
+and counterevidence (specific file and line as path:line). Dismiss only
+demonstrably spurious reports. A real issue remains open even if deferred.
+The decider verifies substance. Missing or unclear proof requires owner halt.
+Reject with the binding review type when present. An ordinary task can halt
+for plan-flaw or needs-human or unresolved ambiguity without accepting work.
+An incomplete status: halt stops the run without authorizing completion.
+A stale decision cannot override direct revision or rejection.
 
 `decide` means launch one decider. `revise`, `proceed`, `reject` and `halt` mean
 next round, task done, rejection and halting run respectively. `supersede` or a
@@ -559,6 +662,12 @@ and describe the violation to the replacement decider if still needed.
 
 Before writing a successful plan record or marking 000-plan done, and again before
 publication, reconcile final review headings with the validated decision and record.
+Require all assigned reviews and rerun review-route, requiring proceed even
+for a done record. Pass --recorded-plan before copying or recovering a recorded
+000-plan. The launcher verifies the source task IDs and byte-compares
+existing destinations before returning proceed. On conflict halt for owner
+repair and recheck. Any non-proceed route then returns restore. Restore the task as
+below and reroute without this flag before acting on the decision.
 Exclude explicitly dismissed findings only. Never publish with open criticals or
 highs. If recovering an already recorded but unpublished blocked plan with no
 downstream tasks, archive its premature record as `record.unpublished-<time>.md`
@@ -566,7 +675,10 @@ before restoring 000-plan to running at the same attempt and round with
 current_task set to 000-plan. If interrupted after the rename, finish restoring
 the task from the archived record before trying publication again. Log the
 recovery and reapply the table. Preserve historical records. If publication
-already copied files, halt for owner reconciliation of stale copies before reuse.
+already copied files, require byte equality with every approved source on
+every retry. Halt on stale or extra copies for owner reconciliation before reuse.
+Check for an archived unpublished record even before reporting a done job.
+If downstream tasks exist, halt for the owner instead of rolling them back.
 
 - **Decider:** resolve with `--kind decide`; the brief states the question and which
   situation applies. Then: `revise` → next round; `proceed` → task done; `reject` →
@@ -629,6 +741,8 @@ every task in the plan's frontmatter has a file with a matching `id`; if not, ha
 
 ## 9. Superseding
 
+Before renaming, close outstanding timing observations as above. Log the
+launch token and both brief paths in job.md, or unknown for missing timing.
 To supersede a run, with `<time>` = `YYYYMMDD-HHMMSS` and a cause (`interrupted`, `failed`
 or `halt`), rename **in this order**, skipping what doesn't exist:
 
@@ -660,7 +774,7 @@ error; or a situation these rules and a decider can't resolve. Follow in this or
    naming every halting run.
 4. **Supersede** each halting run (section 9) with that `<time>`. Nothing else is
    superseded.
-5. Vendored only, checkpoint (§2) after all supersede renames and before reporting.
+5. Record timing pause (unless timing itself failed). Vendored only, checkpoint (§2) after all supersede renames and before reporting.
 6. **Tell the user** the reason, `halt.detail` and what they can do. For a failure: which
    provider failed, the category, the message, the log path, and that they can change the
    setting and resume. Relay the questions of **every** `needs-human` run, each with its

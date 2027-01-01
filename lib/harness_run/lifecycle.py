@@ -29,7 +29,7 @@ import subprocess
 import threading
 import time
 
-from . import briefs, commands, events, frontmatter, fsafe, launch, outputs
+from . import briefs, commands, events, frontmatter, fsafe, launch, outputs, runnerclock
 from .anchors import UsageError
 from .errors import AlreadyExists, HarnessError, LaunchRefusal, show_path
 from .settings import PROVIDERS
@@ -500,6 +500,7 @@ class Supervisor:
         finally:
             os.close(cli_lock)
         self.status["cli_pid"] = self.process.pid
+        self.status["runner_spawn"] = runnerclock.sample()
         self.status["supervisor_pid"] = os.getpid()
         self.status["activity"] = {"time": _now(), "summary": "CLI started"}
         self._write_status_quietly()
@@ -546,6 +547,7 @@ class Supervisor:
         keeper.start()
         try:
             self.process.wait()
+            self.status["runner_exit"] = runnerclock.sample()
             self._kill_group()
             reader.join(READER_GRACE)
         finally:

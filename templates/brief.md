@@ -22,6 +22,7 @@ started: 2026-11-25T14:35
 2. Read the task: `tasks/001-example/task.md`.
 3. <Run-specific notes, for example:>
    - Review focus: <focus>                                  (review runs)
+   - For plan work and independent plan review include the Planning checks from orchestrator.md.
    - Previous round's reviews: <paths>                      (work runs, round 2+)
    - Decider rulings to follow: <path>                      (work runs after a decider)
    - Rejected attempt: read these reasons: <paths>; don't read the rejected output or the
@@ -37,6 +38,9 @@ started: 2026-11-25T14:35
    - The question: <what to decide, and which situation>    (decide runs)
    - Decide runs: plan or ordinary, rounds left, all current and earlier task reviews,
      carried citations from completed tasks. From round two assess recurrence too.
+     Use templates/decision.md version 2 rulings with finding, action and reason.
+     List dismissals in dismissed_findings with path:line counterevidence in each
+     dismiss ruling. Include recurrence in frontmatter from round two.
 4. Output, by `output_mode`:
    - `write`: write your output to the `output` path above, last.
    - `return`: you can't write files. Your final response is the output file, frontmatter

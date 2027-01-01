@@ -126,6 +126,9 @@ class VendorTest(support.RootCase):
         path = project / "project.md"
         path.write_text(path.read_text().replace("role_models: {}", "role_models: {worker: opus}"))
         self.assertIn(b"model: opus", subprocess.check_output(command))
+        task.write_text(support.document({"type": "planner"}))
+        path.write_text(path.read_text().replace("worker: opus", "planner: opus"))
+        self.assertIn(b"model: opus", subprocess.check_output(command))
         path.write_text(path.read_text().replace('path: ".."', 'path: "/old/location"'))
         self.assertIn(b"workspace", subprocess.run(command, capture_output=True).stderr)
         path.write_text(path.read_text().replace('path: "/old/location"', 'path: ".."'))
@@ -226,7 +229,35 @@ class CheckpointTest(support.RootCase):
             self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def test_checkpoint_skips_interrupted_timing_temp(self):
+        temp = self.job_path / ".timing.json.tmp-123456789abc"
+        temp.write_text("[")
+        self.save()
+        self.assertTrue(temp.is_file())
+        self.assertNotIn(temp.name.encode(), self.git("ls-files"))
+        self.assertIn(b"job.md", self.git("ls-files"))
+
+    def test_checkpoint_during_run(self):
+        command = [self.cmd[0], "timing", "--job", self.job_path, "--data-root",
+                   self.repo / "harness"]
+        subprocess.check_output(command + ["launch", "--source", "native", "--brief",
+            "tasks/000-plan/attempts/01/rounds/01/work.brief.md"])
+        self.save()
+        clone = Path(self.tmp) / "recover"
+        self.git("clone", "-qb", "job-demo", self.remote, clone)
+        restored = [clone / "workhorse/bin/harness-run", "timing", "--job",
+                    clone / self.job_path.relative_to(self.repo), "--data-root", clone / "harness"]
+        subprocess.check_output(restored + ["recover"])
+        import json
+        report = json.loads(subprocess.check_output(restored + ["show"]))
+        self.assertEqual(report["outstanding"], [])
+        self.assertEqual(report["totals_ms"]["paused"], 0)
+        self.assertEqual(report["aggregate_ms"], 0)
+
     def test_first_push_retry_and_reclone(self):
+        command = [self.cmd[0], "timing", "--job", self.job_path, "--data-root",
+                   self.repo / "harness"]
+        subprocess.check_output(command + ["pause"])
         self.assertIn("Resume prompt", self.save())
         self.assertEqual(self.git("rev-parse", "@{u}"), self.git("rev-parse", "HEAD"))
         (self.repo / "worker").write_text("code")
@@ -245,6 +276,7 @@ class CheckpointTest(support.RootCase):
         clone = Path(self.tmp) / "clone"
         self.git("clone", "-qb", "job-demo", self.remote, clone)
         for path in (self.project / "handoff.md", self.project / "context/info.md",
+                     self.job_path / "timing.json",
                      self.job_path / "request.md", self.repo / "worker"):
             self.assertEqual((clone / path.relative_to(self.repo)).read_bytes(), path.read_bytes())
 

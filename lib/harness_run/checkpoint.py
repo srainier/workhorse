@@ -35,13 +35,22 @@ def inspect(repo, paths):
     raw = git(repo, "status", "--porcelain=v1", "-z", "--no-renames",
               "--untracked-files=all", "--ignore-submodules=none")
     changed = set()
+    # A killed writer can leave an untracked partial snapshot. Use exact
+    # job paths in this case so Git never sweeps it into a directory add.
+    scratch = re.compile(re.escape(paths[0]) + r"/[.]timing[.]json[.]tmp-[0-9a-f]{12}")
+    entries = raw.split("\0")
+    narrow = any(entry.startswith("?? ") and scratch.fullmatch(entry[3:]) for entry in entries)
     omitted = []
-    for entry in raw.split("\0"):
+    for entry in entries:
         if not entry:
             continue
         for path in paths:
             if entry[3:] == path or entry[3:].startswith(path + "/"):
-                changed.add(path)
+                if narrow and path == paths[0]:
+                    if not (entry.startswith("?? ") and scratch.fullmatch(entry[3:])):
+                        changed.add(entry[3:])
+                else:
+                    changed.add(path)
                 break
         else:
             omitted.append("unsaved change outside checkpoint: %r" % entry[3:])

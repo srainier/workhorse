@@ -196,10 +196,14 @@ def build_parser():
     route = commands.add_parser("review-route", help="apply the review decision table")
     route.add_argument("--round", required=True, type=int)
     route.add_argument("--max-rounds", required=True, type=int)
-    for flag in ("plan", "critical", "high", "flagged", "ambiguous"):
+    for flag in ("plan", "critical", "high", "flagged", "ambiguous", "recorded-plan"):
         route.add_argument("--" + flag, action="flag")
     route.add_argument("--rejection", choices=("blocked", "poor-attempt"))
     route.add_argument("--decision", choices=("revise", "proceed", "reject", "halt"))
+    route.add_argument("--job")
+    route.add_argument("--task")
+    from . import timing
+    timing.register(commands)
     route.set_defaults(handler=routing.run)
     check = commands.add_parser("audit", help="check job state and records without writing")
     check.add_argument("--job", required=True, metavar="DIR")
