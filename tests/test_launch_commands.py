@@ -2,6 +2,7 @@
 private/ placement and forbidden flags (spec sections 3.1, 8.3, 8.4, 9.2-9.4)."""
 import json
 import os
+from unittest import mock
 
 import launchsupport as L
 from harness_run import commands
@@ -241,6 +242,12 @@ class RunDirectories(L.ScratchCase):
     def test_final_check_sees_swaps(self):
         ws = self.add_workspace("ws", self.git_repo("ws"))
         self.task(workspaces=["ws"])
+        # The final check needs Claude's temp directory to exist: use one of the test's
+        # own, not whatever /tmp/claude-<uid> the machine happens to have.
+        patch = mock.patch.object(commands, "CLAUDE_TEMP_BASE", self.base)
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.mkdir(commands.claude_temp_directory(), 0o700)
         plan = self.prepare(self.brief("work", "claude"))
         commands.final_check(plan)
         os.rename(ws, ws + ".orig")

@@ -245,15 +245,18 @@ class HostileEnvironment(L.ScratchCase):
         self.assertEqual(result["argv"][0], self.clis["codex"])
         child = result["env"]
         self.assertEqual(child["HOME"], L.HOME)
-        self.assertEqual(child["PATH"], "/usr/bin:/bin")
+        # Resolved and listed once: where /bin links to /usr/bin, that is one entry.
+        system = dict.fromkeys(os.path.realpath(p) for p in ("/usr/bin", "/bin"))
+        self.assertEqual(child["PATH"], ":".join(system))
         for name in ("HARNESS_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY",
                      "OPENAI_API_KEY", "PYTHONPATH", "GIT_DIR", "TERM"):
             self.assertNotIn(name, child)
         self.assertEqual(child["LANG"], "en_US.UTF-8")
-        self.assertEqual(child["TMPDIR"], anchors.user_temp_directory())
-        self.assertEqual(sorted(child), sorted(
-            k for k in ("HOME", "LANG", "LC_ALL", "LOGNAME", "PATH", "SHELL", "TMPDIR", "USER")
-        ))
+        # The system's per-user temp directory, never the inherited one; Linux has none.
+        temp = anchors.user_temp_directory()
+        self.assertEqual(child.get("TMPDIR"), temp)
+        expected = ["HOME", "LANG", "LC_ALL", "LOGNAME", "PATH", "SHELL", "USER"]
+        self.assertEqual(sorted(child), sorted(expected + (["TMPDIR"] if temp else [])))
 
     def test_found_in_hostile_path_only(self):
         evil = os.path.realpath(tempfile.mkdtemp())

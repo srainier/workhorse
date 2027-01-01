@@ -41,7 +41,10 @@ def fds():
     for name in sorted(os.listdir("/dev/fd"), key=int):
         fd = int(name)
         try:
-            path = fcntl.fcntl(fd, 50, b"\0" * 1024).split(b"\0", 1)[0].decode()  # F_GETPATH
+            if sys.platform == "darwin":  # F_GETPATH
+                path = fcntl.fcntl(fd, 50, b"\0" * 1024).split(b"\0", 1)[0].decode()
+            else:
+                path = os.readlink("/proc/self/fd/%d" % fd)
         except OSError:
             path = "?"
         found[fd] = path
