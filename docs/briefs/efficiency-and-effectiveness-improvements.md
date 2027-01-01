@@ -1,45 +1,46 @@
-# Workhorse improvement requirements
+# Workhorse efficiency and effectiveness improvements
 
-**Scope** — Improve accuracy, recovery and execution efficiency in `srainier/workhorse`. The baseline is version `d359444` vendored in `srainier/not-canoe`. Implement upstream and adopt through a vendor upgrade. Preserve existing job histories and keep project-specific policies configurable.
+Reduce avoidable work while preserving independent review, recoverable job state and explicit accountability for unresolved findings. Tasks remain sequential. Stages are in delivery priority order. **Requires** lists direct dependencies. A dash means the item can start independently.
 
-Requirements are ranked by expected impact. The **Requires** column lists direct prerequisites. Independent items may proceed in parallel.
+## Implementation prerequisites
 
-## P0 — Prevent lost findings and inconsistent job state
+- Update [the specification](../spec.md) before changing behavior. Define the review rules first. For R04 authorize mechanical state changes only. For R06 define amendments to a frozen plan. The orchestrator applies rules and leaves judgment to runs.
+- Before R04, establish a passing test baseline on a supported non-root runner. Document and resolve environment failures or narrowly skip demonstrably unsupported probes.
+- On upgrade, compare project overrides with the new built-in types. Verify the **resolved** planner, worker, reviewer and decider instructions exercise the new rules. Preserve historical records.
 
-| ID | Requirement | Requires | Acceptance check |
-|---|---|---|---|
-| R01 | Give each finding a stable ID across rounds, tasks and jobs. Retain source citations, severity history, owner, disposition and closure evidence. | None | Two reports of the same defect can share one ID while preserving both reports. |
-| R02 | Track task completion, review approval and risk resolution independently. Require an explicit disposition for every critical, high or acceptance-blocking finding. | R01 | Approving a corrected report leaves the underlying defect open and its release restriction in force. |
-| R03 | Provide a read-only audit of job state, task records, run history and finding references. | None | Detect a missing record, inconsistent status and a citation that appears only in prose. Identify each affected file. |
-| R04 | Generate briefs, record outcomes and advance job state through validated, repeatable operations. | R03 | Repeating a partially completed operation produces one record and one valid transition. |
-| R05 | Carry unresolved obligations into relevant plans, briefs and handoffs. Record the receiving task or owner and any condition that blocks progress. | R02, R04 | A deferred high appears in the receiving job and blocks the specified milestone until its condition is met. |
+## 1. Audit existing jobs and simplify review decisions
 
-## P1 — Improve recovery and reduce repeated work
+| ID | Required behavior and acceptance check | Requires |
+|---|---|---|
+| R03 | Audit jobs read-only. Report contradictory states, missing records, invalid run histories and citations that fail to resolve to a finding heading. Distinguish explicitly imported plans from missing output. | — |
+| R13 + R10 | With rounds left, automatically revise first-round highs and require the worker to answer each one. From round two, send highs to a decider to identify recurring causes across rounds or tasks and prescribe a general fix with regression cases, or justify deferral. Preserve rejection and critical-finding precedence. Route ambiguous reviews and explicitly flagged non-repairable findings to a decider. | — |
+| R02a | At the round limit, require a recorded ruling on every open high or critical before completion. Require a decider to justify carrying each finding or reject the task. Never publish a plan with an open high or critical, even when only one round was allowed. | — |
+| R08 | Add planner instructions to check current assumptions, dependencies, conflicting contracts, scope and testable exits. Flag conflicts for independent plan review before publication. | R02a |
+| R12a | Stamp launch, observed completion, pauses and resumes with one runner clock and an event sequence. Report active and waiting time separately. | — |
 
-| ID | Requirement | Requires | Acceptance check |
-|---|---|---|---|
-| R06 | Record authorized plan changes and instruction overrides with their source, scope, effective time and required rechecks. Preserve the original plan. | R04 | Affected active workers acknowledge the change. Later briefs apply it only to the intended tasks. |
-| R07 | Checkpoint active runs, partial work, pending approvals and the next action. Generate a current handoff on resume. | R04, R06 | Two resume attempts preserve partial work, respect pending approvals and launch no duplicate worker. |
-| R08 | Require planner checks for current assumptions, dependencies, conflicting requirements, scope boundaries and testable exit criteria. Retain independent plan review. | None | A plan with incompatible task contracts identifies the conflict before publication. |
-| R09 | Assign independent specialists by risk and retain them through relevant fixes. Scope repeat reviews to changes, prior findings and affected controls. | R01 | A specialist-only finding returns to the relevant specialist. A changed boundary triggers broader review. |
-| R10 | Detect recurring defect families across rounds and escalate them for a rule-level fix and regression cases. | R01 | A second variant of the same failure prompts a test covering both variants before closure. |
-| R11 | Capture each verification claim’s revision, command, result and evidence location. Distinguish passed, failed, blocked and unrun checks. | None | A blocked check or missing evidence cannot support a passing claim. |
-| R12 | Record launch and completion times from a common clock. Separate execution, waiting and pauses. Capture token usage and cost when available. | None | A paused run reports separate durations. Unavailable usage or cost is marked unknown. |
+## 2. Automate bookkeeping and control verification costs
 
-## P2 — Optimize decisions and measure outcomes
+| ID | Required behavior and acceptance check | Requires |
+|---|---|---|
+| R04 | Generate briefs, record results and advance job state through repeatable commands. Replaying an interrupted transition preserves retries and superseded runs without duplicating records. | R03 |
+| R01 | Keep each review's original finding ID qualified by its report path. Track only critical, high and explicitly promoted findings. Only a later reviewer or decider may link duplicates after independent reviews finish. Preserve both citations. | — |
+| R11 | Add a short `checks` list to `work.md` with command, revision, outcome and evidence reference. Distinguish passed, failed, blocked and unrun checks. | — |
+| R15 | Let projects assign checks to work, review and final verification, with time limits and a shared resource lock. Serialize competing suites. Record lock waits and timeouts separately. Never silently skip a required check or count a timeout as a pass. | R11, R12a |
+| R12b | Support a session adapter or import command for native usage records keyed by run ID. Record source, tokens and reported or estimated cost. Mark unavailable values unknown and prevent double counting on reimport. | R12a |
 
-| ID | Requirement | Requires | Acceptance check |
-|---|---|---|---|
-| R13 | Allow automatic revision for uncontested, reproducible, in-scope findings with an explicit remedy. Retain the decider for recurrence, disputes, sensitive controls and exceptions. | R09, R10 | Before enabling automation, compare proposed actions and remedies with actual decisions in a trial that leaves routing unchanged. |
-| R14 | Generate job retrospectives and cross-job comparisons covering rework, recurring findings, unresolved risks, verification outcomes, elapsed time and available cost. | R05, R10, R11, R12 | Totals reconcile to source records. Repeated reports of one defect remain distinguishable from unique defects. |
+## 3. Carry obligations and authority across jobs
 
-## Implementation sequence
+| ID | Required behavior and acceptance check | Requires |
+|---|---|---|
+| R16 | Define project rules for delegated decisions, scope and owner-only actions. Log the authority, ruling and rationale. Halt for the owner when authority is absent, ambiguous or reserved. | — |
+| R02b | Keep a project-level `obligations.md` with source citations, severity history, owner, disposition, blocking condition and closure evidence. Require evidence to close a finding. Task completion and report approval must leave unresolved risks open. | R01, R02a, R16 |
+| R05 | Let projects name successor jobs and checkpoints such as milestones or releases. Include applicable open obligations in plans, briefs and handoffs. Block the named checkpoint until its condition is met. Surface unassigned items to the owner. | R02b, R04 |
+| R06 | Append authorized amendments with scope, superseded instructions and required rechecks. Apply from the next brief and require confirmation in its output. For urgent changes halt, safely supersede affected runs and reissue briefs. Preserve the original plan. | R04, R16 |
 
-Each row is the earliest stage at which the listed work can start. Prioritize P0 within each stage. Advance individual items as soon as their direct prerequisites are complete.
+## 4. Recover sessions and measure results
 
-| Stage | Eligible requirements |
-|---|---|
-| 1 | R01, R03, R08, R11, R12 |
-| 2 | R02, R04, R09, R10 |
-| 3 | R05, R06, R13 |
-| 4 | R07, R14 |
+| ID | Required behavior and acceptance check | Requires |
+|---|---|---|
+| R07 | Give one session a renewable job lease expiring after a configured interval without renewal. Refuse other sessions while valid. After expiry reconcile live runs and partial work. If native liveness is unknown, require owner confirmation before relaunch. Restore approvals and the next action. | R06 |
+| R09 | Reissue every reviewer role on revision, including previously clean roles. Give fresh agents the same type, focus and their own prior reviews. Target changes, previous findings and affected controls. Broaden review when boundaries change. | R01 |
+| R14 | Compare jobs on first-round work, rework, reviews, decisions, verification, waiting, usage and outstanding risks. Reconcile totals to source records. Show usage coverage and distinguish linked defects from individual reports. | R05, R12b, R15 |
