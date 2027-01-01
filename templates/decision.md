@@ -1,6 +1,7 @@
 ---
 status: complete
 decision: revise                 # revise | proceed | reject | halt
+# dismissed_findings: []          # job-relative citations, explain each dismissal
 rejection: null                  # blocked | poor-attempt (only when rejecting)
 halt_reason: null                # only when halting
 finished: 2026-11-25T15:05

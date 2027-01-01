@@ -487,7 +487,9 @@ no planning history.
 On upgrade, check the actual type files selected by `resolve` against
 [the review rules](docs/spec.md#rules-after-each-round), including project overrides.
 In vendored projects move model-only overrides to `role_models` in project.md.
-Keep existing job records intact.
+After reconciling each override with §14, set integer `review_rules_version: 1`
+in its frontmatter. Resolve rejects stale or missing declarations. Keep existing
+job records intact.
 
 ## Halts and resuming
 

@@ -1,4 +1,5 @@
 ---
+review_rules_version: 1
 name: plan-reviewer
 description: Reviews a draft plan before it is frozen. Checks coverage, task sizing, self-containment and DAG validity.
 model: sonnet

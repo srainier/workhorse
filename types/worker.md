@@ -1,4 +1,5 @@
 ---
+review_rules_version: 1
 name: worker
 description: General-purpose work run. Does a task's work, writes its outputs, and in later rounds revises based on review findings.
 model: sonnet

@@ -227,7 +227,9 @@ Absolute paths are allowed but discouraged. A task's own deliverables go in
 ## 6. File formats
 
 Every harness file is Markdown. **Anything the orchestrator or launcher decides on goes in
-YAML frontmatter**; everything else goes in the body. The templates in `templates/` are
+YAML frontmatter**. The orchestrator may inspect the body to verify finding
+headings, counts, flag explanations and the presence of required rulings (§14),
+cite evidence or relay questions. Leave semantic judgments to runs. The templates in `templates/` are
 canonical; this section summarizes them. Every field added for providers is optional, so
 files written before it stay valid (§7.9).
 
@@ -235,7 +237,7 @@ files written before it stay valid (§7.9).
 |---|---|---|
 | `config.md` | user (`harness-run init` creates it) | `vendored` (only in vendored mode), `harness_path`, `clis` (`claude`, `codex`: absolute path or `null`), `allowed_workspace_roots` (list of absolute directory paths; unset or empty allows none, §9.6), `defaults`: `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`, `max_attempts` |
 | `project.md` | user / orchestrator at setup | `name`, `description`, `workspaces` (name, path, kind, notes), `defaults` (same keys as `config.md` `defaults`) |
-| type files | person | `name`, `description`, `provider`, `launch`, `model`, `effort`, `claude`, `codex` |
+| type files | person | `review_rules_version`, `name`, `description`, `provider`, `launch`, `model`, `effort`, `claude`, `codex` |
 | `job.md` | orchestrator only | `id`, `project`, `title`, `status`, `harness_version`, optional boolean `plan_imported`, `branch` and `harness_tree` (vendored only), `created`, `updated`, `current_task`, `halt` (`reason`, `task`, `detail`, `superseded`, and for failures `provider`, `category`, `log`), `tasks` |
 | `request.md` | orchestrator (verbatim from user) | `job`, `received` |
 | `plan.md` | planner run | `job`, `tasks` (the DAG: `id`, `title`, `type`, `depends_on`, `reviewers`, and optional `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`) |
@@ -243,7 +245,7 @@ files written before it stay valid (§7.9).
 | `*.brief.md` | orchestrator | `run`, `job`, `task`, `attempt`, `round`, `reviewer`, `type_file`, `provider`, `model`, `effort`, `launch`, `launch_reason`, `output`, `output_mode`, `started` |
 | `work.md` | work run | `status` (`complete` or `halt`), `halt_reason`, `workspace_changes`, `finished` |
 | `<reviewer>.md` | review run | `status`, `halt_reason`, `reviewer`, `focus`, `verdict`, `rejection`, `findings` (counts per severity), optional `non_repairable`, `finished` |
-| `decision.md` | decider run | `status`, `decision`, `rejection`, `halt_reason`, `finished` |
+| `decision.md` | decider run | `status`, `decision`, `rejection`, `halt_reason`, optional `dismissed_findings`, `finished` |
 | `record.md` | orchestrator | `task`, `status`, `attempts`, `rounds`, `carried_findings`, `runs` (§16), `finished` |
 | `<name>.cli/status.json` | launcher only | §11.1 |
 
@@ -270,13 +272,18 @@ other text before the frontmatter makes it invalid.
 
 ### 7.1 Types
 
-A type is a Markdown file: frontmatter (`name`, `description`, and optionally `provider`,
+A type is a Markdown file: frontmatter (`review_rules_version`, `name`, `description`, and optionally `provider`,
 `launch`, `model`, `effort`, `claude`, `codex`) and a body of standing instructions. There
 are three layers:
 
 1. **Built-in**: `harness:types/`. These are part of the harness.
 2. **User**: `data:types/`.
 3. **Project**: `project:types/`.
+
+Every selected type must declare integer `review_rules_version: 1`, including
+user and project overrides. Resolve refuses missing or stale versions. Before
+attesting compatibility, update instructions against §14. Migrate vendored
+model-only overrides to role_models. Do not rewrite prior briefs or records.
 
 A type name resolves to the most specific layer that has it: project, then user, then
 built-in. To force a layer, qualify the name: `builtin:reviewer`, `user:reviewer`,
@@ -548,7 +555,7 @@ sets provider fields. Values are written `provider / model / effort / launch (re
 
 ### 7.9 Compatibility and the new review default
 
-Files valid before this change stay valid and mean the same for a Claude-only setup
+Except for the type migration in §7.1, files valid before the provider change stay valid and mean the same for a Claude-only setup
 (provider `orchestrator` → `claude` from a Claude Code orchestrator, flat Claude models,
 native launch, and the model levels of §7.5, which state the earlier rule per run kind),
 with one exception: **reviews now run on the other provider by default**
@@ -593,6 +600,8 @@ interactive use. Subcommands:
 
 | Subcommand | Purpose | Codex orchestrator |
 |---|---|---|
+| `audit --job <dir>` | Read-only consistency report (§16). | in its sandbox |
+| `review-route --round R --max-rounds MAX [flags]` | Print the mechanical action for classified reviews (§14). Reads no files. | in its sandbox |
 | `resolve --job <dir> --task <id> --kind work\|review\|decide --orchestrator claude\|codex [--reviewer <name>] [--work-brief <path>] [--no-native-effort] [--data-root <path>]` | Prints `provider`, `model`, `effort`, `launch`, `launch_reason`, `type_file` as `key: value` lines; non-zero exit and one message naming file and field on error. Used for **every** run, native or CLI. Reads only. | in its sandbox |
 | `start --data-root <path> [--no-path-lookup] <brief>...` | Checks each brief, creates its `<name>.cli/`, detaches a supervisor and returns once it runs. Reports each brief separately as `started`, `exists`, `refused` or `failed` (below, §8.5). | outside, through the user's rule (§9.7) |
 | `run --data-root <path> [--no-path-lookup] <brief>` | The same supervision in the foreground, for a runtime that kills detached processes. | outside, through the user's rule |
@@ -1273,10 +1282,10 @@ A job halts when:
 - the orchestrator hits a situation the rules and a decider can't resolve.
 
 **Halting runs.** The runs a halt supersedes are the round's current runs that are
-**halting**: a succeeded run whose output says `status: halt` or `decision: halt` (cause
+**halting**: an out-of-bounds ruling (§14, cause `halt`, reason `error`), a succeeded run whose output says `status: halt` or `decision: halt` (cause
 `halt`); a `failed` run (cause `failed`); an `interrupted` run that reaches the one-rerun
-limit (cause `interrupted`, §11.3). Nothing else is superseded by a halt: successful
-outputs and rejections stay in place, and an `interrupted` run below the limit is left as it
+limit (cause `interrupted`, §11.3). Nothing else is superseded by a halt: other successful
+outputs and valid rejections stay in place, and an `interrupted` run below the limit is left as it
 is and rerun after the resume (§11.3).
 
 **Halt procedure.** In this order:
@@ -1310,7 +1319,7 @@ apply) has an empty `halt.superseded`.
 | `halt.superseded` | the superseded brief paths of every halting run, in the order below; empty if none |
 
 **Which run fills `halt`.** Order the halting runs: failed runs first, then runs that
-reported a halt, then interrupted runs at the limit; within each, the work run, then reviews
+reported a halt or returned a disallowed ruling, then interrupted runs at the limit; within each, the work run, then reviews
 in the task's reviewer order, then the decision. `halt` is filled from the first; the others
 are listed in `halt.superseded` and named in the log line. A failed run's reason is `error`;
 a run's `halt_reason` (or a decision's `decision: halt` with its `halt_reason`) becomes
@@ -1608,7 +1617,7 @@ provider rules (§7.3). When it finishes, the orchestrator **publishes the plan*
 `000-plan/output/plan.md` to the job's `plan.md` and each `000-plan/output/tasks/<id>.md` to
 `tasks/<id>/task.md`. From then on the plan is frozen. If `000-plan` is `done` but `job.md`
 lists no other task (publishing failed or was cut short), the orchestrator publishes before
-doing anything else, keeping any `plan.md` or `task.md` the job already has.
+doing anything else, keeping any `plan.md` or `task.md` the job already has, subject to the pre-publication guard in §14.
 
 The orchestrator then runs tasks one at a time in plan order. A task is runnable when it
 is `pending` and every task in its `depends_on` is `done`. The orchestrator sets a task
@@ -1677,11 +1686,43 @@ earlier reviews of this task across attempts, and existing carried finding citat
 from every completed task's record. From round two require a recurrence assessment
 across rounds and tasks in the same ruling, including at the limit.
 
-While rounds remain, any open critical or plan high requires revision. For each
-critical require a general fix and regression cases. For ordinary highs require a
-fix or justified deferral. Proceed only if all remaining highs may be deferred.
-Apply these constraints also after resolving ambiguity. Never publish a plan with
-open criticals or highs. Halt for clarification on a ruling outside these bounds.
+While rounds remain, any open critical or plan high requires revision if continuing.
+This bars proceeding and deferral, but a decider can reject a blocked or poor attempt
+or halt with a reason, including when resolving an untyped rejection. Require a
+general fix and regression cases for each critical being revised. For ordinary highs
+require a fix or justified deferral. At the limit with open findings follow row 4.
+
+After run classification, apply the table with `harness-run review-route --round R
+--max-rounds MAX`. Pass `--plan` for 000-plan, `--critical` and/or `--high` for
+open findings, `--flagged` for a valid flag, `--ambiguous` for row 2 and
+`--rejection blocked|poor-attempt` for row 1. For a decider case, check even an
+existing successful ruling by passing `--decision revise|proceed|reject|halt` too.
+Keep the original triggers. If resolving ambiguity, first remove only explicitly
+dismissed findings from the open counts, retaining `--ambiguous`. A decider may
+dismiss a spurious finding only with a reason and its exact job-relative citation
+in decision frontmatter `dismissed_findings`. Never dismiss a real open issue.
+A stale decision cannot override a direct revision or rejection. A nonzero
+command exit halts with error. On a new decider request, wait for its output
+before checking for missing ruling entries.
+
+`decide` means launch one decider. `revise`, `proceed`, `reject` and `halt` mean
+next round, task done, rejection and halting run respectively. `supersede` or a
+missing required ruling means a halting decision run even if the output says
+proceed. Keep the task running, log the violated rule, set halt reason `error`
+and supersede the decision (cause `halt`, including its brief in halt.superseded)
+using the normal halt sequence. On resume reapply the table with current limits
+and describe the violation to the replacement decider if still needed.
+
+Before writing a successful plan record or marking 000-plan done, and again before
+publication, reconcile final review headings with the validated decision and record.
+Exclude explicitly dismissed findings only. Never publish with open criticals or
+highs. If recovering an already recorded but unpublished blocked plan with no
+downstream tasks, archive its premature record as `record.unpublished-<time>.md`
+before restoring 000-plan to running at the same attempt and round with
+current_task set to 000-plan. If interrupted after the rename, finish restoring
+the task from the archived record before trying publication again. Log the
+recovery and reapply the table. Preserve historical records. If publication
+already copied files, halt for owner reconciliation of stale copies before reuse.
 
 After a resume, these rules are applied again to the round's current reviews, with the
 settings as they now are (a person may have changed `max_rounds`). A decision step whose
@@ -1744,7 +1785,12 @@ repairing state. Report discrepancies together by job-relative path (exit 1,
 clean 0). Check job and task state, terminal record identity and counters, run
 inventory and ordering against briefs, and carried citations against actual
 finding headings. Only explicit `plan_imported: true` in job.md excuses a missing
-done 000-plan record. Never infer import from missing history or rewrite old records.
+done 000-plan record, and only without an attempts directory. Compare plan,
+task directories and job entries. Check contiguous attempts and rounds, current
+and completed history, valid successful outputs (§6.1), citation provenance and
+final findings against the record. A running step can be awaiting its output.
+Legacy records may omit runs or nullable metadata absent from the brief. Inspect
+the actual history even then. Never infer import from missing history or rewrite old records.
 
 ## 17. Context and learning
 

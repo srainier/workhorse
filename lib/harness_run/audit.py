@@ -1,15 +1,48 @@
 """Read-only consistency checks on one job snapshot."""
+from collections import Counter
+from datetime import datetime
 import os
 import re
 
-from . import files, fsafe, locations
+from . import files, frontmatter, fsafe, locations, outputs
 from .errors import HarnessError, show_path
 
 BRIEF = re.compile(r"(.+)\.brief(?:\.(superseded-(?:interrupted|failed|halt)|incomplete)-.+)?\.md")
-CITATION = re.compile(
-    r"tasks/([^/]+)/attempts/\d{2,}/rounds/\d{2,}/reviews/[\w-]+\.md#([CHML]\d+)"
-)
+ARCHIVE = re.compile(r"\.(?:superseded-(?:failed|halt|interrupted)|incomplete)-[0-9]{8}-[0-9]{4,6}\.md$")
 HEADING = re.compile(r"^### ([CHML]\d+) \[(critical|high|medium|low)\](?:\s|$)")
+
+
+def finding_ids(text):
+    """Count canonical headings in the body, outside comments and fenced examples."""
+    ids = Counter()
+    fence = None
+    comment = False
+    header = True
+    for line in text.split("\n")[1:]:
+        if header:
+            header = line.rstrip(" \t\r") != "---"
+            continue
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*[ \t\r]*", line):
+                fence = None
+            continue
+        if not comment:
+            opening = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+            if opening:
+                fence = opening[1]
+                continue
+            heading = HEADING.match(line)
+            if heading:
+                ids[heading[1]] += 1 if heading[1][0] == heading[2][0].upper() else 2
+        offset = 0
+        while True:
+            marker = "-->" if comment else "<!--"
+            index = line.find(marker, offset)
+            if index < 0:
+                break
+            offset = index + len(marker)
+            comment = not comment
+    return ids
 
 
 class Audit:
@@ -43,21 +76,31 @@ class Audit:
                 self.issue(path, error.strerror)
             return []
 
+    def numbered(self, path, optional=False):
+        numbers = [name for name in self.names(path, optional)
+                   if locations.TWO_DIGITS.fullmatch(name)]
+        for index, number in enumerate(numbers, 1):
+            if int(number) != index:
+                self.issue(path, "history gap, expected %02d before %s" % (index, number))
+                break
+        return numbers
+
     def inventory(self, task):
         base = "tasks/" + task + "/attempts"
-        for attempt in self.names(base, optional=True):
-            if not re.fullmatch(r"[0-9]{2}", attempt):
-                continue
+        for attempt in self.numbered(base, optional=True):
             rounds = base + "/" + attempt + "/rounds"
-            for number in self.names(rounds):
-                if not re.fullmatch(r"[0-9]{2}", number):
-                    continue
+            for number in self.numbered(rounds):
                 folder = rounds + "/" + number
                 for reviews in (False, True):
                     parent = folder + ("/reviews" if reviews else "")
-                    for name in self.names(parent, optional=reviews):
+                    names = set(self.names(parent, optional=reviews))
+                    for name in sorted(names):
                         match = BRIEF.fullmatch(name)
                         if not match:
+                            if (name.endswith(".md") and not ARCHIVE.search(name)
+                                    and (reviews or name in ("work.md", "decision.md"))
+                                    and name[:-3] + ".brief.md" not in names):
+                                self.issue(parent + "/" + name, "output with no corresponding brief")
                             continue
                         path = parent + "/" + name
                         brief = self.read(path)
@@ -68,18 +111,109 @@ class Audit:
                         if (not kind or brief.get("run") != kind or brief.get("task") != task
                                 or str(brief.get("attempt")) not in (attempt, str(int(attempt)))
                                 or str(brief.get("round")) not in (number, str(int(number)))
-                                or (reviews and brief.get("reviewer") != stem)):
+                                or (reviews and (brief.get("reviewer") != stem
+                                                 or not locations.SLUG.fullmatch(stem)))):
                             self.issue(path, "brief disagrees with location")
+                        started = brief.get("started")
+                        try:
+                            if not isinstance(started, str) or "T" not in started:
+                                raise ValueError
+                            datetime.fromisoformat(started)
+                        except ValueError:
+                            self.issue(path, "invalid started timestamp")
                         yield path, brief, result or "succeeded"
 
-    def history(self, path, row, runs):
+    def output(self, path, kind, pending):
+        try:
+            data = self.source(path).read_bytes()
+        except HarnessError as error:
+            if not (pending and isinstance(error, files.MissingFile)):
+                self.errors.append(str(error))
+            return None
+        valid, reason = outputs.check_output(data, kind)
+        if not valid:
+            self.issue(path, reason)
+            return None
+        try:
+            text = data.decode()
+        except UnicodeError:
+            self.issue(path, "invalid UTF-8")
+            return None
+        if "\x00" in text:
+            self.issue(path, "NUL byte in output")
+            return None
+        fields = frontmatter.parse_document(data)
+        if not pending and (fields.get("status") != "complete" or fields.get("decision") == "halt"):
+            self.issue(path, "halting output recorded as succeeded")
+        if kind == "review":
+            fields["_ids"] = finding_ids(text)
+            counts = fields.get("findings")
+            if isinstance(counts, dict):
+                actual = Counter(ident[0] for ident in fields["_ids"])
+                for severity in ("critical", "high", "medium", "low"):
+                    if counts.get(severity, 0) != actual[severity[0].upper()]:
+                        self.issue(path, severity + " count disagrees with headings")
+        return fields
+
+    def evidence(self, row, expected):
         task = row["id"]
-        expected = {p: (b, result) for p, b, result in self.inventory(task)}
-        rounds = [(int(ref.split("/")[3]), int(ref.split("/")[5])) for ref in expected]
+        current = (row.get("attempt"), row.get("round"))
+        running = row.get("status") == "running"
+        rounds = set()
+        final = set()
+        dismissed = []
+        for ref, (brief, result) in expected.items():
+            parts = ref.split("/")
+            step = int(parts[3]), int(parts[5])
+            rounds.add(step)
+            if result != "succeeded":
+                continue
+            path = ref[:-len(".brief.md")] + ".md"
+            kind = brief.get("run")
+            if brief.get("output", path) != path:
+                self.issue(ref, "wrong output path")
+            fields = self.output(path, kind, running and step == current)
+            if fields is None or step != current:
+                continue
+            if kind == "review":
+                ids = fields["_ids"]
+                for ident in ids:
+                    if ids[ident] != 1:
+                        self.issue(path, "duplicate or inconsistent heading " + show_path(ident))
+                    else:
+                        final.add(path + "#" + ident)
+            elif kind == "decide" and fields.get("decision") == "proceed":
+                dismissed = fields.get("dismissed_findings", [])
         if not rounds:
-            self.issue(path, "no run briefs found")
-        elif max(rounds) != (row.get("attempt"), row.get("round")):
-            self.issue(path, "latest run disagrees with job.md attempt or round")
+            if not running or current != (1, 1):
+                self.issue("tasks/" + task + "/attempts", "no run briefs found")
+        elif max(rounds) != current:
+            self.issue("tasks/" + task, "latest run disagrees with job.md attempt or round")
+        for attempt, number in sorted(rounds):
+            folder = "tasks/%s/attempts/%02d/rounds/%02d" % (task, attempt, number)
+            work = folder + "/work.brief.md"
+            if work not in expected and not (running and current == (attempt, number)):
+                self.issue(work, "missing work brief")
+        previous = (0, 0)
+        for attempt, number in sorted(rounds):
+            if (attempt, number) not in ((previous[0], previous[1] + 1), (previous[0] + 1, 1)):
+                self.issue("tasks/" + task + "/attempts", "gap in run briefs")
+            previous = attempt, number
+        if not isinstance(dismissed, list):
+            self.issue("tasks/" + task, "invalid dismissed_findings")
+        else:
+            for ref in dismissed:
+                if not isinstance(ref, str) or ref not in final:
+                    self.issue("tasks/" + task, "invalid dismissal " + show_path(ref))
+                else:
+                    final.remove(ref)
+        if task == "000-plan" and row.get("status") == "done":
+            for ref in sorted(final):
+                if ref.split("#")[1][0] in "CH":
+                    self.issue(ref, "open critical or high on completed plan")
+        return final
+
+    def history(self, path, expected, runs):
         if not isinstance(runs, list):
             self.issue(path, "expected runs list")
             runs = []
@@ -94,7 +228,7 @@ class Audit:
                       ("reviewer", "provider", "model", "effort", "launch", "launch_reason")}
             fields.update(kind=brief.get("run"), result=result)
             for key, value in fields.items():
-                if entry.get(key) != value or (key != "reviewer" and key not in entry):
+                if entry.get(key) != value:
                     self.issue(path, key + " mismatch for " + show_path(ref))
             started = brief.get("started")
             if not isinstance(started, str) or not started or started < last:
@@ -103,30 +237,6 @@ class Audit:
                 last = started
         for ref in expected:
             self.issue(path, "missing run " + show_path(ref))
-
-    def citation(self, task, ref):
-        match = CITATION.fullmatch(ref) if isinstance(ref, str) else None
-        if not match or match[1] != task:
-            return False
-        try:
-            lines = self.source(ref.split("#")[0]).read_bytes().decode().splitlines()
-        except (HarnessError, UnicodeError):
-            return False
-        # Ignore sample findings in fenced code and frontmatter.
-        headings = []
-        fence = None
-        header = lines[:1] == ["---"]
-        for line in lines[int(header):]:
-            if header:
-                header = line != "---"
-            elif fence:
-                if line.strip().startswith(fence) and not line.strip().strip(fence[0]):
-                    fence = None
-            elif opening := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
-                fence = opening[1]
-            elif (heading := HEADING.match(line)) and heading[1] == match[2]:
-                headings.append(heading)
-        return len(headings) == 1 and headings[0][2][0].upper() == match[2][0]
 
     def check_task(self, row, job):
         task, state = row["id"], row.get("status")
@@ -140,8 +250,18 @@ class Audit:
                 if type(row.get(field)) is not int or row[field] < 1:
                     self.issue("job.md", task + " invalid " + field)
         terminal = state in ("done", "rejected")
-        imported = task == "000-plan" and state == "done" and job.get("plan_imported") is True
-        record = self.read(path, optional=imported or (not terminal and job.get("status") != "done"))
+        imported = task == "000-plan" and job.get("plan_imported") is True
+        if imported and "attempts" in self.names("tasks/" + task, optional=True):
+            self.issue("tasks/000-plan/attempts", "planning history conflicts with plan_imported")
+            imported = False
+        optional = (imported and state == "done") or (not terminal and job.get("status") != "done")
+        record = self.read(path, optional=optional)
+        if imported and record is None:
+            return
+        expected = {p: (b, result) for p, b, result in self.inventory(task)}
+        final = set()
+        if terminal or state == "running" or expected:
+            final = self.evidence(row, expected)
         if record is None:
             return
         if not terminal:
@@ -150,17 +270,55 @@ class Audit:
                            ("attempts", "attempt"), ("rounds", "round")):
             if key not in record or record[key] != row.get(field):
                 self.issue(path, key + " disagrees with job.md")
-        self.history(path, row, record.get("runs"))
+        if "runs" in record:
+            self.history(path, expected, record["runs"])
         refs = record.get("carried_findings")
         if not isinstance(refs, list):
             self.issue(path, "expected carried_findings list")
             return
         for ref in refs:
-            if not self.citation(task, ref):
+            if not isinstance(ref, str) or ref not in final:
                 self.issue(path, "broken finding citation " + show_path(ref))
+        for ref in sorted(final.difference(x for x in refs if isinstance(x, str))):
+            self.issue(path, "missing carried finding " + show_path(ref))
+
+    def task_ids(self, path, fields):
+        tasks = fields.get("tasks")
+        if not isinstance(tasks, list) or (path == "job.md" and not tasks):
+            self.issue(path, "expected tasks list")
+            return {}
+        result = {}
+        for row in tasks:
+            task = row.get("id") if isinstance(row, dict) else None
+            if not isinstance(task, str) or not locations.TASK_ID.fullmatch(task) or task in result:
+                self.issue(path, "invalid or duplicate task " + show_path(task))
+            else:
+                result[task] = row
+        return result
 
     def check(self):
         job = self.read("job.md")
+        rows = self.task_ids("job.md", job) if job is not None else {}
+        disk = {name for name in self.names("tasks") if locations.TASK_ID.fullmatch(name)}
+        published = bool(rows.keys() - {"000-plan"}) or (job or {}).get("status") == "done"
+        plan = self.read("plan.md", optional=not published)
+        if plan is not None:
+            planned = self.task_ids("plan.md", plan)
+            for task in sorted(planned.keys() - rows.keys()):
+                self.issue("plan.md", task + " absent from job.md")
+            for task in sorted(rows.keys() - planned.keys() - {"000-plan"}):
+                self.issue("plan.md", "missing task " + task)
+        for task in sorted(disk - rows.keys()):
+            if task == "000-plan" and (job or {}).get("plan_imported") is True:
+                if "attempts" in self.names("tasks/000-plan"):
+                    self.issue("tasks/000-plan/attempts", "planning history conflicts with plan_imported")
+            self.issue("tasks/" + task, "not listed in job.md")
+            # Inspect independent records even when job.md cannot be parsed.
+            path = "tasks/" + task + "/record.md"
+            record = self.read(path, optional=True)
+            if record is not None:
+                self.check_task(dict(id=task, status=record.get("status"),
+                                     attempt=record.get("attempts"), round=record.get("rounds")), {})
         if job is None:
             return
         status = job.get("status")
@@ -168,27 +326,21 @@ class Audit:
             self.issue("job.md", "invalid status")
         if "plan_imported" in job and type(job["plan_imported"]) is not bool:
             self.issue("job.md", "plan_imported must be boolean")
-        if (status == "halted") != isinstance(job.get("halt"), dict) and status != "abandoned":
+        halt = job.get("halt")
+        if (halt is not None and not isinstance(halt, dict)) or (
+                status != "abandoned" and (status == "halted") != isinstance(halt, dict)):
             self.issue("job.md", "halt details disagree with status")
-        tasks = job.get("tasks")
-        if not isinstance(tasks, list) or not tasks:
-            self.issue("job.md", "expected nonempty tasks list")
-            return
-        seen = set()
+        if "000-plan" not in rows and job.get("plan_imported") is not True:
+            self.issue("tasks/000-plan/record.md", "plan absent without explicit import")
         running = []
-        for row in tasks:
-            task = row.get("id") if isinstance(row, dict) else None
-            if not isinstance(task, str) or not locations.TASK_ID.fullmatch(task) or task in seen:
-                self.issue("job.md", "invalid or duplicate task " + show_path(task))
-                continue
-            seen.add(task)
+        for task, row in rows.items():
+            if task not in disk and not (task == "000-plan" and job.get("plan_imported") is True):
+                self.issue("tasks/" + task, "missing task directory")
             if row.get("status") == "running":
                 running.append(task)
             self.check_task(row, job)
         current = job.get("current_task")
-        if "000-plan" not in seen and job.get("plan_imported") is not True:
-            self.issue("tasks/000-plan/record.md", "plan absent without explicit import")
-        if current is not None and (not isinstance(current, str) or current not in seen):
+        if current is not None and (not isinstance(current, str) or current not in rows):
             self.issue("job.md", "unknown current_task")
         if len(running) > 1 or (status in ("running", "done") and
                                 running != ([] if current is None else [current])):

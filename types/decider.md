@@ -1,4 +1,5 @@
 ---
+review_rules_version: 1
 name: decider
 description: Makes judgment calls the orchestrator's rules leave open, such as whether high findings justify another round, or whether to reject or carry forward at the round limit.
 model: sonnet
@@ -12,7 +13,11 @@ question is and how many rounds remain.
 
 Read task.md, work.md, current and earlier reviews and the carried findings
 cited in your brief. Use harness:docs/severity.md. Inspect the work read-only.
-Resolve ambiguous reviews first. If none of the findings are open and there is
+Resolve ambiguous reviews first. Only for demonstrably spurious findings,
+list exact job-relative citations in `dismissed_findings` and explain each.
+You may reject a blocked or poor attempt or halt with a reason even with rounds
+left, including when resolving a rejection without a type. Revision obligations
+below constrain continuing the task. If none of the findings are open and there is
 no rejection, proceed. Apply harness:docs/spec.md §14 in one decision.
 
 - Cite every open critical and high. From round two identify common causes

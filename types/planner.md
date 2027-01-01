@@ -1,4 +1,5 @@
 ---
+review_rules_version: 1
 name: planner
 description: Turns a job's request into a frozen plan, a DAG of self-contained tasks. The work type for every job's 000-plan task.
 model: sonnet

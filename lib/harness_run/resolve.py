@@ -146,6 +146,10 @@ def resolve_run(request, harness_repo=locations.HARNESS_REPO):
     if vendored and (provider != CLAUDE or launch != "native"):
         raise HarnessError("vendored Workhorse permits only native Claude runs "
                            "(resolved %s/%s: %s)" % (provider, launch, reason))
+    version = type_fields.get("review_rules_version")
+    if type(version) is not int or version != 1:
+        raise HarnessError("%s: review_rules_version: update instructions to spec §14 "
+                           "and declare version 1" % type_file)
     return Resolution(
         provider, model, effort, launch, reason, type_file, job, workspaces
     )

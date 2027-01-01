@@ -186,6 +186,10 @@ not a filesystem boundary. Use `harness/types/` for shared custom types or
 `harness/projects/simulator/types/` for specialists. Give a specialist its own
 filename and matching name and ask the planner to use it.
 
+On upgrade, replace model-only type copies with `role_models`. Check any remaining
+specialist or override against §14 and set `review_rules_version: 1` in its
+frontmatter. Resolve refuses types without the current declaration.
+
 The five built-in roles use Sonnet. To change three models without copying their
 instructions, replace `role_models: {}` in that project's frontmatter with
 
