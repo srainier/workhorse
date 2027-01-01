@@ -281,8 +281,10 @@ New or resumed, from either runtime, do these in order (spec §11.2):
    For a vendored resume verify the recorded branch, retry failed checkpoints
    (§2) and check for stale references. Status requests never save.
    Check the job log for an unresolved completion check (§8). If there is one,
-   on resume start the recovery worker as the next round under the §8 completion rules,
-   including its round limit. If that round already exists, resume it instead
+   settle it in the loop (step 8), after the steps below. If the owner says they
+   resolved the paths or confirms the paths are theirs, log that and repeat the
+   completion check without starting a round. Otherwise start the recovery worker
+   as the next round under the §8 completion rules, including its round limit. If that round already exists, resume it instead
    of starting another. A clean new clone cannot prove that omitted files were
    committed. Have the recovery worker verify the intended changes against the
    task and work report, including any listed paths. Recover missing work and
