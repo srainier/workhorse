@@ -476,6 +476,19 @@ into a running CLI run.
 A sleeping Mac pauses runs and the orchestrator alike. For an unattended job, keep it awake,
 for example with `caffeinate -i` in another terminal.
 
+## Audit a job
+
+Run `bin/harness-run audit --job /path/to/job` on a stable snapshot. It compares
+job state, terminal task records, run briefs and carried finding headings. It prints
+job-relative discrepancies and exits 1, or exits 0 silently when clean. It never
+repairs files. Only set `plan_imported: true` in job.md for an imported plan with
+no planning history.
+
+On upgrade, check the actual type files selected by `resolve` against
+[the review rules](docs/spec.md#rules-after-each-round), including project overrides.
+In vendored projects move model-only overrides to `role_models` in project.md.
+Keep existing job records intact.
+
 ## Halts and resuming
 
 A job is the folder `<data root>/projects/<project>/jobs/<job-id>/`. One that stops has

@@ -236,13 +236,13 @@ files written before it stay valid (§7.9).
 | `config.md` | user (`harness-run init` creates it) | `vendored` (only in vendored mode), `harness_path`, `clis` (`claude`, `codex`: absolute path or `null`), `allowed_workspace_roots` (list of absolute directory paths; unset or empty allows none, §9.6), `defaults`: `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`, `max_attempts` |
 | `project.md` | user / orchestrator at setup | `name`, `description`, `workspaces` (name, path, kind, notes), `defaults` (same keys as `config.md` `defaults`) |
 | type files | person | `name`, `description`, `provider`, `launch`, `model`, `effort`, `claude`, `codex` |
-| `job.md` | orchestrator only | `id`, `project`, `title`, `status`, `harness_version`, `branch` and `harness_tree` (vendored only), `created`, `updated`, `current_task`, `halt` (`reason`, `task`, `detail`, `superseded`, and for failures `provider`, `category`, `log`), `tasks` |
+| `job.md` | orchestrator only | `id`, `project`, `title`, `status`, `harness_version`, optional boolean `plan_imported`, `branch` and `harness_tree` (vendored only), `created`, `updated`, `current_task`, `halt` (`reason`, `task`, `detail`, `superseded`, and for failures `provider`, `category`, `log`), `tasks` |
 | `request.md` | orchestrator (verbatim from user) | `job`, `received` |
 | `plan.md` | planner run | `job`, `tasks` (the DAG: `id`, `title`, `type`, `depends_on`, `reviewers`, and optional `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`) |
 | `task.md` | planner run (orchestrator for `000-plan`) | `id`, `title`, `type`, `depends_on`, `inputs`, `outputs`, `workspaces`, `reviewers` (each: `name`, `type`, `focus`, optional `provider`, `launch`, `model`, `effort`, `claude`, `codex`), optional `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds` |
 | `*.brief.md` | orchestrator | `run`, `job`, `task`, `attempt`, `round`, `reviewer`, `type_file`, `provider`, `model`, `effort`, `launch`, `launch_reason`, `output`, `output_mode`, `started` |
 | `work.md` | work run | `status` (`complete` or `halt`), `halt_reason`, `workspace_changes`, `finished` |
-| `<reviewer>.md` | review run | `status`, `halt_reason`, `reviewer`, `focus`, `verdict`, `rejection`, `findings` (counts per severity), `finished` |
+| `<reviewer>.md` | review run | `status`, `halt_reason`, `reviewer`, `focus`, `verdict`, `rejection`, `findings` (counts per severity), optional `non_repairable`, `finished` |
 | `decision.md` | decider run | `status`, `decision`, `rejection`, `halt_reason`, `finished` |
 | `record.md` | orchestrator | `task`, `status`, `attempts`, `rounds`, `carried_findings`, `runs` (§16), `finished` |
 | `<name>.cli/status.json` | launcher only | §11.1 |
@@ -1660,15 +1660,28 @@ matches.
 
 | # | Condition | Action |
 |---|---|---|
-| 1 | Any review has `verdict: reject` | Rejection (below) |
-| 2 | Any critical finding and `R < max` | Next round |
-| 3 | Any critical finding and `R = max` | Decider: `proceed` (carry findings forward) or `reject` |
-| 4 | Any high finding and `R < max` | Decider: `revise` (next round) or `proceed` (carry forward) |
-| 5 | Any high finding and `R = max` | Task done; carry the high findings forward |
-| 6 | Otherwise | Task done; record medium and low findings |
+| 1 | Explicit reject with a valid type | Rejection (blocked takes priority over poor-attempt) |
+| 2 | Malformed or ambiguous review or unclear case | One decider to resolve it |
+| 3 | No open critical or high | Task done |
+| 4 | At or beyond the limit, even round one | One decider for every open critical and high. Ordinary task: justify each carry and proceed, or reject. Plan: reject or halt for the owner |
+| 5 | Round two or later, or any non-repairable critical or high | One decider for every open critical and high |
+| 6 | Other first round | Revise directly, answering every critical and high |
 
-If a review file is malformed (but valid, §6.1), or the rules don't clearly apply, start a
-decider run and follow its `decision`.
+Check required fields, verdict, rejection type and counts against finding headings.
+Optional review frontmatter `non_repairable` lists distinct local critical/high IDs
+(e.g. `[H1]`) explained in the body. Omission means none. Invalid flags or inconsistent
+reviews go to row 2. Never infer repairability from prose.
+
+Give the decider the remaining budget, plan status, all current reviews, paths to all
+earlier reviews of this task across attempts, and existing carried finding citations
+from every completed task's record. From round two require a recurrence assessment
+across rounds and tasks in the same ruling, including at the limit.
+
+While rounds remain, any open critical or plan high requires revision. For each
+critical require a general fix and regression cases. For ordinary highs require a
+fix or justified deferral. Proceed only if all remaining highs may be deferred.
+Apply these constraints also after resolving ambiguity. Never publish a plan with
+open criticals or highs. Halt for clarification on a ruling outside these bounds.
 
 After a resume, these rules are applied again to the round's current reviews, with the
 settings as they now are (a person may have changed `max_rounds`). A decision step whose
@@ -1723,6 +1736,15 @@ from superseded runs of the same step (§11.5).
   `provider`, `launch` or `launch_reason`) is written `null`. Runs under `*.reset-*` are not
   listed; the archived `record.reset-<time>.md` keeps them. The orchestrator writes it from
   the briefs and file names, without judgment.
+
+### Read-only audit
+
+`harness-run audit --job DIR` reads a job snapshot without launching runs or
+repairing state. Report discrepancies together by job-relative path (exit 1,
+clean 0). Check job and task state, terminal record identity and counters, run
+inventory and ordering against briefs, and carried citations against actual
+finding headings. Only explicit `plan_imported: true` in job.md excuses a missing
+done 000-plan record. Never infer import from missing history or rewrite old records.
 
 ## 17. Context and learning
 

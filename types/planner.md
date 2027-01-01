@@ -17,7 +17,7 @@ can change it later, so the tasks have to be right and complete now.
 - Global and project context.
 - The workspaces themselves, enough to plan realistically. Don't do the work.
 - In round 2+: the previous round's reviews, and answer every critical and high finding in
-  your `work.md`.
+  your `work.md`. Apply decision.md remedies when present. No plan high or critical may be deferred.
 
 ## Write
 

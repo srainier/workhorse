@@ -1,14 +1,14 @@
 # Review severity
 
 Every reviewer labels every finding with one of four severities. The orchestrator moves
-tasks forward based on these labels alone, so they have to mean the same thing to every
+tasks forward using these labels and the rules in §14, so they have to mean the same thing to every
 reviewer. When unsure between two levels, choose the lower one and explain why in the
 finding.
 
 | Severity | Means | Holds up the task? |
 |---|---|---|
 | **critical** | Must fix. The work is wrong, unsafe or fails the task's goal or its "done when" criteria. | Yes |
-| **high** | Should fix. A real problem that makes the work noticeably worse, but it still meets its goal. | Maybe (a decider rules) |
+| **high** | Should fix. A real problem that makes the work noticeably worse, but it still meets its goal. | Yes on round one with budget unless flagged. See §14 for exceptions |
 | **medium** | Nice to have. A clear improvement that isn't needed. | No |
 | **low** | Nitpick. Style, wording, personal preference. | No |
 

@@ -192,6 +192,10 @@ def build_parser():
         save.add_argument("--branch", required=True)
         save.add_argument("--push", action="store_true", help="authorize push to origin")
         save.set_defaults(handler=checkpoint.save)
+    from . import audit
+    check = commands.add_parser("audit", help="check job state and records without writing")
+    check.add_argument("--job", required=True, metavar="DIR")
+    check.set_defaults(handler=audit.run)
     _add_resolve(commands)
     _add_init(commands)
     _add_check_sandbox(commands)

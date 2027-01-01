@@ -14,7 +14,9 @@ What was asked, in one line.
 
 ## Rulings
 
-(When revising.) One per high finding:
+One per open critical and high. Give general fixes and regression cases for criticals.
+Justify each deferral or carry. Never defer plan highs. From round two explain
+recurrence across rounds and tasks, including at the limit.
 
 - `reviews/review.md#H1`: **fix**. Why.
 - `reviews/security.md#H1`: **defer**. Why.

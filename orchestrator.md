@@ -181,6 +181,10 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
 **`resolve`** prints `provider`, `model`, `effort`, `launch`, `launch_reason` and
 `type_file`. Non-zero exit: halt with `error`, its message in `halt.detail`.
 
+- On upgrade, check the resolved `type_file` for each planner, worker, reviewer
+  (including plan review) and decider against §14 before using it. Check overrides
+  too. Halt with error for stale instructions. In vendored projects ask the owner
+  to move model-only overrides to `role_models`. Preserve historical records.
 - `--reviewer` and `--work-brief` are for `review` only, and always pass both for a review.
   `--work-brief` is the round's current `work.brief.md` (absolute path).
 - `--no-native-effort`: pass it if your tool for spawning subagents has no effort setting.
@@ -502,15 +506,28 @@ Apply the first row that matches:
 
 | # | Condition | Action |
 |---|---|---|
-| 1 | Any review `verdict: reject` | Rejection. Type `blocked` if any rejecting review says so, else `poor-attempt` |
-| 2 | Any critical, `R < max` | Next round |
-| 3 | Any critical, `R = max` | Decider: `proceed` or `reject` |
-| 4 | Any high, `R < max` | Decider: `revise` or `proceed` |
-| 5 | Any high, `R = max` | Task done; carry the highs forward |
-| 6 | Otherwise | Task done |
+| 1 | Explicit reject with a valid type | Rejection (blocked takes priority over poor-attempt) |
+| 2 | Malformed or ambiguous review or unclear case | One decider to resolve it |
+| 3 | No open critical or high | Task done |
+| 4 | At or beyond the limit, even round one | One decider for every open critical and high. Ordinary task: justify each carry and proceed, or reject. Plan: reject or halt for the owner |
+| 5 | Round two or later, or any non-repairable critical or high | One decider for every open critical and high |
+| 6 | Other first round | Revise directly, answering every critical and high |
 
-If a valid review is malformed (a missing field, counts missing or not adding up, a
-rejection with no type), or no row clearly applies, start a decider for that case.
+Check required fields, verdict, rejection type and counts against finding headings.
+Optional review frontmatter `non_repairable` lists distinct local critical/high IDs
+(e.g. `[H1]`) explained in the body. Omission means none. Invalid flags or inconsistent
+reviews go to row 2. Never infer repairability from prose.
+
+Give the decider the remaining budget, plan status, all current reviews, paths to all
+earlier reviews of this task across attempts, and existing carried finding citations
+from every completed task's record. From round two require a recurrence assessment
+across rounds and tasks in the same ruling, including at the limit.
+
+While rounds remain, any open critical or plan high requires revision. For each
+critical require a general fix and regression cases. For ordinary highs require a
+fix or justified deferral. Proceed only if all remaining highs may be deferred.
+Apply these constraints also after resolving ambiguity. Never publish a plan with
+open criticals or highs. Halt for clarification on a ruling outside these bounds.
 
 - **Decider:** resolve with `--kind decide`; the brief states the question and which
   situation applies. Then: `revise` → next round; `proceed` → task done; `reject` →
@@ -562,6 +579,10 @@ rejection with no type), or no row clearly applies, start a decider for that cas
   lacks one). `result`: `succeeded`, `superseded-<cause>` or `incomplete`, from the name.
 
 ### Publishing the plan
+
+Before copying, including during recovery, halt for the owner if the final reviews
+or record show any open critical or high. After a limit halt, reapply the rules
+with the current max_rounds on resume.
 
 Copy `tasks/000-plan/output/plan.md` to `plan.md`, and each
 `tasks/000-plan/output/tasks/<id>.md` to `tasks/<id>/task.md`. Check mechanically that

@@ -5,6 +5,7 @@ reviewer: review
 focus: General correctness and quality
 verdict: changes                 # approve | changes | reject
 rejection: null                  # blocked | poor-attempt (only when verdict is reject)
+# non_repairable: [H1]  # optional, explain each flagged critical or high below
 findings:
   critical: 1
   high: 1

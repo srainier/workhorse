@@ -10,6 +10,7 @@ harness_version: <git commit of the harness repo when the job was created>
 created: 2026-11-25T14:30
 updated: 2026-11-25T14:30
 current_task: 000-plan     # null when none is running
+# plan_imported: true     # only for an explicitly imported plan
 halt: null
 # halt:
 #   reason: error          # blocked | attempts-exhausted | plan-flaw | needs-human | error

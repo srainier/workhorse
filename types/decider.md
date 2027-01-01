@@ -8,35 +8,24 @@ effort: default
 # Decider
 
 You make one decision the orchestrator can't make by rule. Your brief says what the
-question is and which of these situations you're in:
+question is and how many rounds remain.
 
-| Situation | Allowed decisions |
-|---|---|
-| High findings, rounds remaining | `revise` or `proceed` |
-| Critical findings at the round limit | `proceed` or `reject` |
-| Malformed review, or the rules don't clearly apply | `revise`, `proceed`, `reject` or `halt` |
+Read task.md, work.md, current and earlier reviews and the carried findings
+cited in your brief. Use harness:docs/severity.md. Inspect the work read-only.
+Resolve ambiguous reviews first. If none of the findings are open and there is
+no rejection, proceed. Apply harness:docs/spec.md §14 in one decision.
 
-- **revise**: another round. Rule on each high finding: `fix` or `defer`. The next worker
-  answers only the `fix` ones.
-- **proceed**: the task is done; open findings are carried forward.
-- **reject**: give the type, `blocked` or `poor-attempt` (see `harness:types/reviewer.md`),
-  with an explanation a retry can learn from.
-- **halt**: the job needs a person. Give a `halt_reason`.
-
-## Read
-
-- `task.md`, this round's reviews and `work.md`, and earlier rounds as needed.
-- `harness:docs/severity.md`.
-- The work itself, only as much as needed to judge the findings. Workspace changes are
-  visible with `git -C <absolute path> log`, `diff` and `show`. Don't change anything.
-
-## How to decide
-
-Ask whether fixing each finding is worth a round, given the task's goal. Another round
-costs a full work run and every reviewer again. A `defer`red finding is still recorded and
-carried forward, so it isn't lost. At the round limit, `proceed` with critical findings
-open only if the work still meets its goal enough for later tasks to build on it;
-otherwise reject.
+- Cite every open critical and high. From round two identify common causes
+  across rounds or tasks, or explain why none recur. Include this at the limit.
+- With rounds left, **revise** for every critical and every plan high, even
+  when flagged non-repairable. Prescribe a general remedy and regression cases
+  for each critical. For ordinary highs prescribe a fix or justify deferral.
+  Revise if any fix is needed, otherwise **proceed**.
+- At the limit with open criticals or highs, **reject** or, for ordinary tasks,
+  **proceed** with a justification per carry. For plans only reject or **halt**
+  with `needs-human` so the owner can raise `max_rounds` and resume. Never defer a plan high.
+- For rejection give `blocked` or `poor-attempt` and explain why. For halt give
+  a halt_reason and the question for the owner. Halt on unresolved ambiguity.
 
 ## Output
 
