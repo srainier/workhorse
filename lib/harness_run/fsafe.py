@@ -69,12 +69,16 @@ def write_all(fd, data):
         view = view[written:]
 
 
-def write_new(dir_fd, name, data, mode=0o600):
+def write_new(dir_fd, name, data, mode=0o600, temporary=False):
     """Create `name` with `data`; fails if anything is there."""
     fd = create(dir_fd, name, mode)
     try:
         write_all(fd, data)
         os.fsync(fd)
+    except BaseException:
+        if temporary:
+            _unlink_quietly(dir_fd, name)
+        raise
     finally:
         os.close(fd)
 
@@ -88,7 +92,7 @@ def write_temporary(dir_fd, name, data, mode=0o600):
     for _ in range(8):
         temp = _temporary_name(name)
         try:
-            write_new(dir_fd, temp, data, mode)
+            write_new(dir_fd, temp, data, mode, temporary=True)
             return temp
         except FileExistsError:
             continue

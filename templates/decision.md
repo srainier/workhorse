@@ -1,33 +1,30 @@
 ---
 status: complete
-decision: revise                 # revise | proceed | reject | halt
-# dismissed_findings: []          # job-relative citations, explain each dismissal
-rejection: null                  # blocked | poor-attempt (only when rejecting)
+decision: proceed                # revise | proceed | reject | halt
+rejection: null                  # blocked | poor-attempt when rejecting
 halt_reason: null                # only when halting
+dismissed_findings: [tasks/001-example/attempts/01/rounds/02/reviews/security.md#H1]
+rulings:
+  - finding: tasks/001-example/attempts/01/rounds/02/reviews/security.md#H1
+    action: dismiss
+    reason: The validator already refuses nonpositive counts.
+    counterevidence: src/validate.py:42
+  - finding: tasks/001-example/attempts/01/rounds/02/reviews/api.md#H1
+    action: carry
+    reason: Legacy clients retain the supported fallback through migration.
+recurrence: Neither issue repeats a cause in earlier reviews or carried findings.
 finished: 2026-11-25T15:05
 ---
 
-# Decision: 001-example, attempt 1, round 1
+# Decision
 
-## Question
-
-What was asked, in one line.
-
-## Rulings
-
-One per open critical and high. Give general fixes and regression cases for criticals.
-Justify each deferral or carry. Never defer plan highs. From round two explain
-recurrence across rounds and tasks, including at the limit.
-
-- `reviews/review.md#H1`: **fix**. Why.
-- `reviews/security.md#H1`: **defer**. Why.
+This example is an ordinary task at the limit. Give each critical and high
+its own finding, action and concrete reason. At the limit use carry only
+for ordinary proceed, otherwise reject or halt matching the decision.
+For every dismiss include path:line counterevidence and the exact citation
+in dismissed_findings. From round two include recurrence in frontmatter.
 
 ## Reasoning
 
-Why this decision.
-
-At the limit give each critical and high a job-relative citation, action
-(carry, reject, halt or dismiss) and individual reason. Dismiss only proven
-false positives and list them in dismissed_findings. A typed reviewer rejection
-is binding. Document each open issue with reject in that case. Include the
-recurrence assessment from round two.
+Explain the question, evidence and overall choice. Before the limit specify
+fixes, general remedies and regression cases, or justify ordinary high deferral.

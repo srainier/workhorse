@@ -161,7 +161,7 @@ class Audit:
         running = row.get("status") == "running"
         rounds = set()
         final = set()
-        dismissed = []
+        decision = {}
         for ref, (brief, result) in expected.items():
             parts = ref.split("/")
             step = int(parts[3]), int(parts[5])
@@ -176,6 +176,8 @@ class Audit:
             if fields is None or step != current:
                 continue
             if kind == "review":
+                if row.get("status") == "done" and fields.get("verdict") == "reject":
+                    self.issue(path, "final reviewer rejection on done task")
                 ids = fields["_ids"]
                 for ident in ids:
                     if ids[ident] != 1:
@@ -183,7 +185,7 @@ class Audit:
                     else:
                         final.add(path + "#" + ident)
             elif kind == "decide" and fields.get("decision") == "proceed":
-                dismissed = fields.get("dismissed_findings", [])
+                decision = fields
         if not rounds:
             if not running or current != (1, 1):
                 self.issue("tasks/" + task + "/attempts", "no run briefs found")
@@ -199,14 +201,12 @@ class Audit:
             if (attempt, number) not in ((previous[0], previous[1] + 1), (previous[0] + 1, 1)):
                 self.issue("tasks/" + task + "/attempts", "gap in run briefs")
             previous = attempt, number
-        if not isinstance(dismissed, list):
-            self.issue("tasks/" + task, "invalid dismissed_findings")
+        from .routing import dismissal_refs
+        dismissed = dismissal_refs(decision, {ref for ref in final if ref.split("#")[1][0] in "CH"})
+        if dismissed is None:
+            self.issue("tasks/" + task, "invalid dismissal or missing counterevidence")
         else:
-            for ref in dismissed:
-                if not isinstance(ref, str) or ref not in final:
-                    self.issue("tasks/" + task, "invalid dismissal " + show_path(ref))
-                else:
-                    final.remove(ref)
+            final.difference_update(dismissed)
         if task == "000-plan" and row.get("status") == "done":
             for ref in sorted(final):
                 if ref.split("#")[1][0] in "CH":

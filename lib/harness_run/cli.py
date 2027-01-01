@@ -200,7 +200,8 @@ def build_parser():
         route.add_argument("--" + flag, action="flag")
     route.add_argument("--rejection", choices=("blocked", "poor-attempt"))
     route.add_argument("--decision", choices=("revise", "proceed", "reject", "halt"))
-    route.add_argument("--evidence", help="classified limit rulings as JSON")
+    route.add_argument("--job")
+    route.add_argument("--task")
     from . import timing
     timing.register(commands)
     route.set_defaults(handler=routing.run)

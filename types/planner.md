@@ -1,5 +1,5 @@
 ---
-review_rules_version: 1
+review_rules_version: 2
 name: planner
 description: Turns a job's request into a frozen plan, a DAG of self-contained tasks. The work type for every job's 000-plan task.
 model: sonnet
@@ -76,6 +76,6 @@ configuration, dependencies, constraints and completed work. Separate verified
 facts from uncertain assumptions. Cover all requested scope exactly once in
 focused sessions. Trace each input to an existing artifact or earlier dependency,
 removing missing, circular, forward and needless edges. Compare producer and
-consumer paths, names, schemas, interfaces, ownership and behavior. Check that
+consumer paths, names, units, field types, schemas, interfaces, ownership and behavior. Check that
 overlapping edits preserve earlier guarantees. Give each task concrete checks,
 expected results and a way for consumers to verify prerequisites.

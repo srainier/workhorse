@@ -196,6 +196,9 @@ and `Edit` rules, `//` starts an absolute path.
       "Read(//Users/you/.harness/**)",
       "Edit(//Users/you/.harness/projects/**)",
       "Bash(/Users/you/harness/bin/harness-run resolve --data-root /Users/you/.harness *)",
+      "Bash(/Users/you/harness/bin/harness-run timing --data-root /Users/you/.harness --job /Users/you/.harness/projects/*)",
+      "Bash(/Users/you/harness/bin/harness-run review-route --job /Users/you/.harness/projects/*)",
+      "Bash(/Users/you/harness/bin/harness-run audit --job /Users/you/.harness/projects/*)",
       "Bash(/Users/you/harness/bin/harness-run wait *)",
       "Bash(/Users/you/harness/bin/harness-run status *)",
       "Bash(/Library/Developer/CommandLineTools/usr/bin/python3 -I /Users/you/harness/bin/harness-run start --data-root /Users/you/.harness *)",
@@ -487,7 +490,7 @@ no planning history.
 On upgrade, check the actual type files selected by `resolve` against
 [the review rules](docs/spec.md#rules-after-each-round), including project overrides.
 In vendored projects move model-only overrides to `role_models` in project.md.
-After reconciling each override with §14, set integer `review_rules_version: 1`
+After reconciling each override with §14, set integer `review_rules_version: 2`
 in its frontmatter. Resolve rejects stale or missing declarations. Keep existing
 job records intact.
 
@@ -676,16 +679,22 @@ so commit changes to the harness before starting jobs that should use them.
 
 ## Plan checks and runner timing
 
-Review version 1 overrides against §14 again on upgrade, including the
+Review version 2 overrides against §14 again on upgrade, including the
 [planning exercise](docs/planning-acceptance.md) and individual limit rulings.
 The orchestrator supplies planning checks even to custom roles. A version
 declaration cannot establish that a role follows its instructions.
 
-Use `bin/harness-run timing --job DIR --data-root ROOT show` to inspect
-orchestrator observations. Intervals give start and end sequence, class and
-milliseconds. Null durations are unmeasurable and excluded from all sums.
-Active measures observed dispatch through completion, including notification
-latency. Parallel runs overlap in aggregate_ms only. Waiting requires explicit
-wait/ready boundaries without runs. Pause requires pause/resume. Other gaps
-stay unknown. Wall timestamps are diagnostic. See docs/spec.md §13 for
-recovery and clock limits. Old jobs need no conversion or backfill.
+Use `bin/harness-run timing --data-root ROOT --job DIR show` for totals.
+Add `--detail` for intervals and events. Use `probe` instead of `show`
+inside the actual sandbox before relying on durations. On macOS also check
+`/usr/sbin/sysctl -n kern.bootsessionuuid` there. If blocked, leave durations
+unknown and continue the job. Never expand sandbox privileges for timing.
+
+Dispatch-to-observation includes notification latency. Active time counts
+supervisor process bounds for CLI runs and estimates promptly observed
+native runs (up to 60 seconds). Longer native runs, suspected suspend and
+unexplained gaps stay unknown. Unmeasured intervals have null durations
+and a separate count. Aggregate includes overlapping reviews. Waiting
+and paused time require explicit matched observations. See spec §13.
+Keep legacy records. Upgrade overrides to version 2 after reconciling
+their instructions, including structured rulings and cited counterevidence.

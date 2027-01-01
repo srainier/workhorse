@@ -1,5 +1,5 @@
 ---
-review_rules_version: 1
+review_rules_version: 2
 name: decider
 description: Makes judgment calls the orchestrator's rules leave open, such as whether high findings justify another round, or whether to reject or carry forward at the round limit.
 model: sonnet
@@ -38,9 +38,14 @@ Your decision (`decision.md`), following `harness:templates/decision.md`. Delive
 your brief's `output_mode` says (`harness:docs/runs.md`): `write` the file, or `return` it
 as your final response without writing anything.
 
-At the limit on ordinary tasks halt only for unresolved ambiguity.
+At the limit ordinary halts require unresolved ambiguity, plan-flaw or needs-human.
 At the limit give each critical and high a job-relative citation, action
 (carry, reject, halt or dismiss) and individual reason. Dismiss only proven
 false positives and list them in dismissed_findings. A typed reviewer rejection
 is binding. Document each open issue with reject in that case. Include the
 recurrence assessment from round two.
+
+Write rulings as frontmatter maps with finding, action and reason per
+templates/decision.md. Include recurrence in frontmatter from round two.
+For each dismissal verify and cite counterevidence as path:line. A deferral
+or budget constraint never refutes a finding. Halt if proof is uncertain.

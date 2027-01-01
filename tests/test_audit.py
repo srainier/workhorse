@@ -217,7 +217,19 @@ started: 2026-03-01T10:03""")
         self.put(ROUND + "/decision.md", "status: complete\ndecision: proceed\n"
                  "dismissed_findings: [" + REVIEW + "#H1]", "H1 duplicates a resolved point.")
         self.put(RECORD, "task: 000-plan\nstatus: done\nattempts: 1\nrounds: 1\ncarried_findings: []")
+        self.assertIn("invalid dismissal", self.audit(1))
+        self.put(ROUND + "/decision.md", f"""status: complete
+decision: proceed
+dismissed_findings: [{REVIEW}#H1]
+rulings:
+  - finding: {REVIEW}#H1
+    action: dismiss
+    reason: Validator already rejects negatives.
+    counterevidence: validate.py:23""")
         self.audit(0)
+        self.put(REVIEW, "status: complete\nverdict: reject\nrejection: blocked",
+                 "### H1 [high] Disputed")
+        self.assertIn("final reviewer rejection", self.audit(1))
 
     def test_bad_review(self):
         (self.root / REVIEW).write_text("### M1 [medium] No header")

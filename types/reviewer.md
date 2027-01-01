@@ -1,5 +1,5 @@
 ---
-review_rules_version: 1
+review_rules_version: 2
 name: reviewer
 description: General-purpose review run. Reviews a task's work against its goal and a given focus, and writes calibrated findings.
 model: sonnet

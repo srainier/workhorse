@@ -187,7 +187,7 @@ not a filesystem boundary. Use `harness/types/` for shared custom types or
 filename and matching name and ask the planner to use it.
 
 On upgrade, replace model-only type copies with `role_models`. Check any remaining
-specialist or override against §14 and set `review_rules_version: 1` in its
+specialist or override against §14 and set `review_rules_version: 2` in its
 frontmatter. Resolve refuses types without the current declaration.
 
 The five built-in roles use Sonnet. To change three models without copying their
@@ -240,10 +240,11 @@ intact and start new jobs for remaining work.
 
 ### Planning and timing on upgrade
 
-Recheck version 1 overrides against the current §14 planning and limit rules,
+Recheck version 2 overrides against the current §14 planning and limit rules,
 including independent contract review. Prefer role_models for model selection.
 The orchestrator records native observations inside each job in timing.json.
 The normal job checkpoint includes this file. Treat ignored timing evidence as
-an incomplete save. On recovery use the restored journal and record resume
+an incomplete save. Never pause for routine checkpoints, even mid-run.
+On clone or rollback use the restored journal and record recover
 before dispatch. A different boot can preserve sequence without preserving
 elapsed time. Leave old records alone and never backfill from provider times.
