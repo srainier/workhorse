@@ -205,6 +205,8 @@ class CheckpointTest(support.RootCase):
         (self.repo / ".gitignore").write_text("*.csv\n")
         self.git("add", ".")
         self.git("commit", "-qm", "install")
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        vendor.git(self.remote, "symbolic-ref", "HEAD", "refs/heads/main")
         (self.job_path / "job.md").write_text(support.document({
             "id": self.job_path.name, "project": "demo", "branch": "job-demo"}))
         (self.job_path / "request.md").write_text("start")
@@ -279,4 +281,104 @@ class CheckpointTest(support.RootCase):
         self.save("commit failed", push=False)
         hook.unlink()
         self.assertIn("local checkpoint", self.save(push=False))
-        self.assertFalse(vendor.git(self.remote, "branch"))
+        self.assertFalse(vendor.git(self.remote, "branch", "--list", "job-demo"))
+
+    def test_single_branch_clone_and_explicit_resume(self):
+        original = self.repo
+        self.repo = Path(self.tmp) / "shallow"
+        vendor.git(original, "clone", "--depth", "1", self.remote.as_uri(), self.repo)
+        self.assertEqual(self.git("rev-parse", "--is-shallow-repository"), b"true\n")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.org")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("switch", "-qc", "job-demo")
+        job = self.repo / self.job_path.relative_to(original)
+        shutil.copytree(self.job_path, job)
+        self.cmd[0] = self.repo / "workhorse/bin/harness-run"
+        self.cmd[3] = job
+        prompt = self.save()
+        refspec = "refs/heads/job-demo:refs/heads/job-demo"
+        self.assertIn("git fetch origin " + refspec, prompt)
+        self.assertEqual(self.git("config", "branch.job-demo.merge"), b"refs/heads/job-demo\n")
+        (job / "request.md").write_text("updated")
+        self.save()
+        resume = Path(self.tmp) / "resume"
+        self.git("clone", "--depth", "1", self.remote.as_uri(), resume)
+        vendor.git(resume, "fetch", "origin", refspec)
+        vendor.git(resume, "switch", "job-demo")
+        self.assertEqual((resume / job.relative_to(self.repo) / "request.md").read_text(), "updated")
+
+    def test_dirty_halt_preserves_state_and_index(self):
+        self.save()
+        self.policy.write_text(self.policy.read_text() + "\nowner edit\n")
+        (self.repo / "half.py").write_text("unfinished")
+        (self.repo / "staged.py").write_text("local")
+        self.git("add", "staged.py")
+        (self.job_path / "ignored.csv").touch()
+        (self.job_path / "job.md").write_text(support.document({
+            "id": self.job_path.name, "branch": "job-demo", "project": "demo", "status": "halted"}))
+        (self.job_path / "questions.md").write_text("please advise")
+        result = subprocess.run(self.cmd + ["--push"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertIn("verified remote", result.stdout)
+        for path in ("HARNESS.md", "half.py", "staged.py", "ignored.csv"):
+            self.assertIn(path, result.stderr)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), b"staged.py\n")
+        clone = Path(self.tmp) / "recovery"
+        self.git("clone", "-qb", "job-demo", self.remote, clone)
+        job = clone / self.job_path.relative_to(self.repo)
+        self.assertIn("halted", (job / "job.md").read_text())
+        self.assertEqual((job / "questions.md").read_text(), "please advise")
+        self.assertFalse((job / "ignored.csv").exists())
+        self.assertNotIn("owner edit", (clone / "HARNESS.md").read_text())
+        for name in ("half.py", "staged.py"):
+            self.assertFalse((clone / name).exists())
+
+    def test_remote_default_is_protected_even_with_custom_name(self):
+        self.git("push", "-q", "origin", "HEAD:refs/heads/job-demo")
+        vendor.git(self.remote, "symbolic-ref", "HEAD", "refs/heads/job-demo")
+        before = self.git("rev-parse", "HEAD")
+        self.save("default branch")
+        self.assertEqual(self.git("rev-parse", "HEAD"), before)
+        self.assertEqual(vendor.git(self.remote, "rev-parse", "HEAD"), before)
+
+    def test_upstream_mismatch_and_divergence(self):
+        self.git("branch", "--set-upstream-to=origin/main")
+        self.save("git branch --unset-upstream")
+        self.git("branch", "--unset-upstream")
+        self.save()
+        other = Path(self.tmp) / "other"
+        self.git("clone", "-qb", "job-demo", self.remote, other)
+        vendor.git(other, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                   "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "remote")
+        vendor.git(other, "push", "origin", "job-demo")
+        (self.job_path / "request.md").write_text("local")
+        self.save("push failed")
+        self.assertEqual(vendor.git(self.remote, "rev-parse", "job-demo"),
+                         vendor.git(other, "rev-parse", "HEAD"))
+
+    def test_hook_added_file_stops_push_and_retry(self):
+        hook = self.repo / ".git/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\necho surprise > extra\ngit add extra\n")
+        hook.chmod(0o755)
+        self.save("unexpected path")
+        hook.unlink()
+        self.save("review the unexpected checkpoint commit")
+        self.assertFalse(vendor.git(self.remote, "branch", "--list", "job-demo"))
+
+    def test_missing_default_branch_stops_push(self):
+        vendor.git(self.remote, "symbolic-ref", "HEAD", "refs/heads/missing")
+        self.save("cannot verify origin's default")
+        self.assertFalse(vendor.git(self.remote, "branch", "--list", "job-demo"))
+
+    def test_local_partial_save_with_ignored_cache(self):
+        self.policy.write_text("Checkpoint policy: local\n")
+        self.git("commit", "-qm", "policy", "--", "HARNESS.md")
+        (self.job_path / "cache.csv").touch()
+        result = subprocess.run(self.cmd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("local checkpoint", result.stdout)
+        self.assertIn("cache.csv", result.stderr)
+        path = self.job_path.relative_to(self.repo) / "request.md"
+        self.assertEqual(self.git("show", "HEAD:" + str(path)), b"start")
+        self.assertFalse(vendor.git(self.remote, "branch", "--list", "job-demo"))

@@ -217,7 +217,8 @@ def main(repo, names, adding=False, scope=None):
         print("Installed Workhorse", revision)
     print("Native worker resolution passed. Review the generated files and commit before use.")
     print("Read HARNESS.md and workhorse/orchestrator.md. Use data root %s/harness. "
-          "On the current dedicated branch, I authorize creating the same-name branch "
+          "Verify the current branch is a dedicated job branch distinct from origin's "
+          "default. Only then do I authorize creating the same-name branch "
           "on origin and pushing this job and its worker commits there. Start a job "
           "in project %s to document how to run the tests." % (repo.resolve(), names[0]))
     return 0

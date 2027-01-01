@@ -7,11 +7,13 @@ the upstream commit. See [the guide](workhorse/docs/vendoring.md).
 ## Start a job
 
 > Read HARNESS.md and workhorse/orchestrator.md. Use this checkout's harness/
-> as the data root. I authorize creating and pushing the same-name branch on
-> origin for this dedicated branch, including job state and worker commits.
+> as the data root. First verify the current branch is a dedicated job branch
+> distinct from origin's default. Only then do I authorize creating and pushing
+> its same-name branch on origin, including job state and worker commits.
 > Start a job in project <project> to document how to run the tests.
 
-Keep the resume prompt from the first checkpoint. In a new session fetch and
+Exit 4 means the listed files remain local even after a verified push. Preserve
+the checkout for recovery. Keep the resume prompt from the first checkpoint. In a new session fetch and
 check out that branch on a clean checkout before resuming. Remove the push
 authorization from the example for local and manual mode.
 Only orchestrate on explicit request. Runs follow their brief. Resolve the data

@@ -91,7 +91,8 @@ this procedure over conflicting host workflows. Keep security and access rules.
    (`git branch --show-current`), a committed installation and no unrelated work.
    Record that exact branch as a quoted `branch` field in job.md. In push mode,
    confirm the user authorized this branch and origin, including first publication.
-   An existing upstream must match. Never push to a default branch by assumption.
+   An existing upstream must match. Check `git ls-remote --symref origin HEAD`
+   before creation. Push mode refuses the default branch and unknown remote HEAD.
    Stop on ambiguous permissions or destination.
 2. Before each save, check changed paths and outgoing commits for unrelated
    changes and sensitive material. Checkpoint includes the current job directory
@@ -103,7 +104,14 @@ this procedure over conflicting host workflows. Keep security and access rules.
    names as literal arguments. The command checks for unsaved changes elsewhere,
    commits state and in push mode verifies the remote ref, including on retries.
    Relay the first verified resume prompt to the owner.
-4. On failure, stop launching work, report the failure and any local commits.
+4. **Exit 4 is a partial save.** Relay the omitted paths and distinguish local
+   from verified remote state. Do not retry in a loop. Disposable ignored caches
+   can remain. Keep owner edits untouched. If a worker left incomplete code,
+   preserve the checkout and let the authorized recovery run under §6 inspect
+   and finish or undo its own edits before retrying. Never launch new work in a
+   halted job until the user resumes it. If ownership is unclear or a required
+   artifact was ignored, stop for the owner. Never force-add ignored files.
+5. For other nonzero exits, stop launching work and report the failure and any local commits.
    Never force push, rewrite history or switch branches during a job. Resolve
    missing files or remote divergence with the owner. After a rejected push,
    existing worker and `harness:` commits for this job are expected. Retry the
@@ -111,7 +119,9 @@ this procedure over conflicting host workflows. Keep security and access rules.
    persistence until verification succeeds.
 
 For a new session, before orchestration only, the owner may authorize fetching
-and checking out the recorded job branch on a clean checkout. Confirm the job
+and checking out the recorded job branch on a clean checkout. In a fresh clone
+use the resume prompt's explicit branch refspec even for a single-branch clone.
+In the surviving job checkout stay on the recorded branch and preserve local edits. Confirm the job
 ID, project and recorded branch match. Use the new physical paths. Treat absolute
 paths in saved prose as historical references. Stop if they cannot be mapped to
 this checkout safely. Never edit frozen tasks or follow a stale path.
@@ -268,8 +278,9 @@ estimate one.
 New or resumed, from either runtime, do these in order (spec §11.2):
 
 1. Do *Session setup* (section 2). Read `project.md` and `job.md`.
-   For a vendored resume verify the recorded branch, retry outstanding checkpoints
-   (§2) and check for stale references before any new run. Status requests never save.
+   For a vendored resume verify the recorded branch, retry failed checkpoints
+   (§2) and check for stale references. Exit 4 permits recovery of the unfinished
+   step with a brief identifying the local edits. Preserve all unrelated files. Status requests never save.
 2. **Finish unfinished supersedes** (section 9), whatever the job's status:
    - For each path in `halt.superseded` that doesn't exist yet: rename what is still current
      of that step to the names that path implies.

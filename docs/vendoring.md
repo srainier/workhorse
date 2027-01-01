@@ -90,7 +90,13 @@ git commit -m "Vendor Workhorse and initialize billing-api" -- workhorse harness
 Check that the launcher is staged with mode 100755. In push mode check
 `git remote get-url --push origin` and `git branch --show-current` before
 authorizing the first checkpoint. A new branch needs no existing upstream.
-The first successful push sets the upstream to the same branch on origin.
+Run `git ls-remote --symref origin HEAD` to identify the default branch. Push
+mode refuses that branch or a remote without an advertised default. Start from
+an initialized origin and use a dedicated branch, e.g. `git switch -c job-billing`.
+If it accidentally tracks main, check the destination and use
+`git branch --unset-upstream` on the job branch before retrying. After verification,
+the command records the same-name origin branch in Git config. It leaves narrow
+fetch rules unchanged, so `@{u}` may still be unavailable in single-branch clones.
 
 ### Python applications
 
@@ -128,12 +134,23 @@ workhorse/bin/harness-run checkpoint --job "$job_dir" --branch "$job_branch" --p
 
 Use the absolute job directory and the branch recorded in job.md. Omit --push
 for local mode. Manual mode refuses the command. The command saves job files,
-project context/ and handoff.md, refuses outstanding changes elsewhere and checks
-for ignored state and embedded repositories. Workers commit their own code.
+project context/ and handoff.md. It refuses embedded repositories. Workers commit their own code.
 Ignored application files outside these paths are never backed up. Push sends
 **all outgoing commits** to origin, then checks the remote branch against the
 saved commit. Review the destination, outgoing commits and sensitive contents.
 Git cannot tell whether a commit belongs to the job or whether it contains secrets.
+
+**Read the exit status.** Zero means a complete checkpoint in the selected
+mode. Exit 4 means a partial checkpoint. The listed dirty, staged and untracked
+files outside its scope and ignored files within it remain local. Check the
+reported commit before leaving the checkout. Preserve unfinished worker changes
+for the recovery run and save owner edits separately. Disposable caches may stay
+ignored. Fix exclusions for required outputs before relying on a new clone.
+
+Other errors require intervention. If a commit hook added an unexpected path,
+the launcher blocks pushes and records the commit in a local Git marker.
+Inspect `git show <commit>`, fix the hook, and have the owner correct or approve
+the local history before removing the reported marker. Never blindly retry a push.
 
 Save the first verified resume prompt outside the checkout. During long runs the
 orchestrator aims for a quiet checkpoint every 30 minutes when the runtime allows.
@@ -145,7 +162,8 @@ may be local only. Stop, inspect divergence and permissions, resolve with the
 owner and retry the same command without forcing. In a new session after the
 old one stops, use the saved prompt, for example
 
-> In a clean checkout fetch origin and check out job-billing from origin/job-billing.
+> In a fresh clean clone run `git fetch origin refs/heads/job-billing:refs/heads/job-billing`
+> then `git switch job-billing`.
 > Read HARNESS.md and workhorse/orchestrator.md. Resume job 20260101-0000-docs in
 > project billing-api using this checkout's harness/. I authorize checkpoint pushes
 > to origin/job-billing only.
@@ -209,6 +227,9 @@ intact and start new jobs for remaining work.
    Claude settings) and update each named project to one Git workspace named
    `repo` with quoted path `".."`. Keep _default empty. Update live guidance and
    custom types to use ws:repo/. Remove obsolete standalone Codex entry instructions.
-3. Merge the checkpoint policy, environment notes and CLAUDE.md block. Replace old
+3. Move project decision ledgers and project tools that should travel with job
+   state under the project's context/ and update references. Commit other project
+   files separately. Checkpoints include only context/, handoff.md and the active job.
+4. Merge the checkpoint policy, environment notes and CLAUDE.md block. Replace old
    absolute paths and manual Git procedures. Commit and test a new small job on
    a dedicated branch, then verify its first checkpoint from a fresh clone.
