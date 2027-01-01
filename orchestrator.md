@@ -280,10 +280,13 @@ New or resumed, from either runtime, do these in order (spec §11.2):
 1. Do *Session setup* (section 2). Read `project.md` and `job.md`.
    For a vendored resume verify the recorded branch, retry failed checkpoints
    (§2) and check for stale references. Status requests never save.
-   Check the job log for an unresolved completion check (§8). A clean new clone
-   cannot prove that omitted files were committed. Have the recovery worker
-   verify the intended changes against the task and work report, including any
-   listed paths. Recover missing work and commit it before repeating the check.
+   Check the job log for an unresolved completion check (§8). If there is one,
+   on resume start the recovery worker as the next round under the §8 completion rules,
+   including its round limit. If that round already exists, resume it instead
+   of starting another. A clean new clone cannot prove that omitted files were
+   committed. Have the recovery worker verify the intended changes against the
+   task and work report, including any listed paths. Recover missing work and
+   commit it before repeating the check.
    Preserve unrelated edits and follow normal halt and review rules.
 2. **Finish unfinished supersedes** (section 9), whatever the job's status:
    - For each path in `halt.superseded` that doesn't exist yet: rename what is still current
@@ -527,8 +530,22 @@ rejection with no type), or no row clearly applies, start a decider for that cas
   before writing a successful record, even when the worker reported success.
   If exit 4 lists unsaved application changes or missing deliverables, log the
   affected paths in job.md and checkpoint once more to preserve that warning.
-  Keep the task open for recovery (§6). Never infer success from a clean retry
-  in another checkout. Disposable caches alone need not block completion.
+  Then act on the paths. The first matching rule wins.
+
+  1. **Ownership is unclear.** Halt with `error`, naming the paths in `halt.detail`.
+  2. **Any path belongs to this task and `R < max`.** Start the next round, even
+     if every review approved or the task has no reviewers. Its work brief lists
+     the task's affected paths and this round's reviews, if any, and tells the
+     worker to finish and commit, or undo, those changes. Run the task's usual
+     reviews, if any, then repeat the completion check.
+  3. **Any path belongs to this task and `R = max`.** Halt with `error`, naming
+     the paths in `halt.detail`. The owner may resolve them or raise `max_rounds`,
+     then resume.
+  4. **The owner has confirmed every path is theirs.** Log that confirmation
+     and continue. These paths don't block completion.
+
+  Never infer success from a clean retry in another checkout. Disposable caches
+  alone need not block completion.
   Once the work is verified and saved, log "completion check passed".
 - **Task done:** write `record.md` from `templates/record.md`, set the task `done`, and if
   it was `000-plan`, publish the plan.

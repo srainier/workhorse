@@ -93,6 +93,9 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
   task is running. Log unsaved application paths or missing deliverables and
   checkpoint the warning. Require recovery and verification before marking
   the task done, even in a fresh checkout (orchestrator.md §6 and §8).
+  Recovery is the task's next round, with its usual reviews. At the round limit,
+  or when ownership of the paths is unclear, halt with `error`. Changes the owner
+  confirms as theirs don't block completion.
   Other nonzero exits stop new launches pending recovery.
 - **Config**: `<data root>/config.md`. Its frontmatter records where the harness repo is,
   where the CLIs are, which directories may hold workspaces (`allowed_workspace_roots`,
