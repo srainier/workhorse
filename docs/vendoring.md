@@ -38,7 +38,10 @@ Claude Code to do the following, supplying the trusted tag or commit you want.
 Otherwise supply a trusted Workhorse Git checkout via the session's file transfer.
 The installer archives committed HEAD, so include Git history. It never commits
 or pushes. It creates the following files and prepends a marked block to CLAUDE.md,
-preserving the existing content. AGENTS.md stays untouched.
+preserving the existing content. AGENTS.md stays untouched. If CLAUDE.md is
+a symlink to a regular file within the checkout, the installer prints the block.
+Review it, prepend it to that file manually, commit the target and retry.
+Links outside the repository are refused.
 
 | Path | Purpose |
 |---|---|
@@ -52,9 +55,13 @@ then runs a real worker resolution for each project without calling a model.
 If Git ignores required files, narrow patterns like `lib/` to `/lib/` or add
 targeted exceptions for Workhorse. Check with `git check-ignore -v <path>`.
 Keep secret exclusions. Sample paths cannot anticipate every future artifact.
-The installer rolls back on ordinary failures. After a forced interruption inspect
-`git status` and any `.vendor-*` staging directory before retrying. Preserve user
-files and move incomplete generated paths aside. Setup refuses existing destinations.
+Ordinary failures, Ctrl-C and SIGTERM trigger rollback. A crash or SIGKILL
+can leave partial files, including a temporary 20000101-0000-check-* job, with
+the CLAUDE.md block still missing. On retry inspect the listed staging and
+destination paths against `git status --untracked-files=all`. Move only confirmed
+partial outputs and the stale staging directory aside, check CLAUDE.md for a
+partial or duplicate block, then reinstall. For --add-project keep the existing
+runtime and all previous projects.
 
 ## Configure and commit
 
@@ -67,7 +74,7 @@ files and move incomplete generated paths aside. Setup refuses existing destinat
 2. Review the generated CLAUDE.md block and any conflicting AGENTS.md rules.
    Briefed runs follow their assignment. Workers commit only their own code paths.
 3. Choose a checkpoint policy in HARNESS.md. **Push is the default.** Use a
-   dedicated branch with an approved same-name upstream, and authorize pushing
+   dedicated branch and an approved origin remote. Authorize pushing
    job data and worker commits before orchestration. Requests, briefs and outputs
    are recorded in Git. Keep credentials and private inputs out of jobs. Use
    `local` for local commits or `manual` to manage persistence yourself.
@@ -80,8 +87,26 @@ git ls-files --stage workhorse/bin/harness-run
 git commit -m "Vendor Workhorse and initialize billing-api" -- workhorse harness HARNESS.md CLAUDE.md
 ```
 
-Check that the launcher is staged with mode 100755. For push mode, publish the
-branch to the intended remote and set its upstream before starting a job.
+Check that the launcher is staged with mode 100755. In push mode check
+`git remote get-url --push origin` and `git branch --show-current` before
+authorizing the first checkpoint. A new branch needs no existing upstream.
+The first successful push sets the upstream to the same branch on origin.
+
+### Python applications
+
+The snapshot contains its own ruff.toml exclusion. For tools that override nested
+configuration, explicitly exclude both directories in the app. For a flat-layout
+setuptools app, merge these exclusions into the existing discovery configuration.
+Preserve existing settings and verify a wheel build. For setup.py use the same
+patterns as the exclude argument of find_packages or find_namespace_packages.
+
+```toml
+[tool.setuptools.packages.find]
+exclude = ["workhorse", "workhorse.*", "harness", "harness.*"]
+
+[tool.ruff]
+extend-exclude = ["workhorse", "harness"]
+```
 
 ## Run a job
 
@@ -90,11 +115,44 @@ root. Substitute your request for the example. The session creates
 `harness/projects/billing-api/jobs/<job-id>/` with the request, job state and first
 planning task. Always name the project. The reserved `_default` has no workspace.
 
-The orchestrator checkpoints after each task and on halt or completion. A push
-also carries worker commits. These are instructions for the session, so verify
-the first checkpoint on the remote. Mid-task work can disappear with the checkout.
-After the old session stops, ask a new session to read HARNESS.md and
-workhorse/orchestrator.md and resume the project and job by ID.
+### Persistence and recovery
+
+Use the printed push authorization only for an approved dedicated branch. Remove
+it for local and manual policies. Checkpoint policy is the single line in
+HARNESS.md. The orchestrator invokes the following after job creation, after each
+step including each round and task, after halt renames and on completion.
+
+```sh
+workhorse/bin/harness-run checkpoint --job "$job_dir" --branch "$job_branch" --push
+```
+
+Use the absolute job directory and the branch recorded in job.md. Omit --push
+for local mode. Manual mode refuses the command. The command saves job files,
+project context/ and handoff.md, refuses outstanding changes elsewhere and checks
+for ignored state and embedded repositories. Workers commit their own code.
+Ignored application files outside these paths are never backed up. Push sends
+**all outgoing commits** to origin, then checks the remote branch against the
+saved commit. Review the destination, outgoing commits and sensitive contents.
+Git cannot tell whether a commit belongs to the job or whether it contains secrets.
+
+Save the first verified resume prompt outside the checkout. During long runs the
+orchestrator aims for a quiet checkpoint every 30 minutes when the runtime allows.
+There is no independent timer. Blocking sessions and busy workers can leave a
+longer gap. Only the last verified push survives loss of the checkout.
+
+On push rejection, keep the original checkout. Worker and checkpoint commits
+may be local only. Stop, inspect divergence and permissions, resolve with the
+owner and retry the same command without forcing. In a new session after the
+old one stops, use the saved prompt, for example
+
+> In a clean checkout fetch origin and check out job-billing from origin/job-billing.
+> Read HARNESS.md and workhorse/orchestrator.md. Resume job 20260101-0000-docs in
+> project billing-api using this checkout's harness/. I authorize checkpoint pushes
+> to origin/job-billing only.
+
+Do not switch away from unsaved work. Check the recorded branch and job ID.
+Re-evaluate old absolute paths in requests, notes and briefs before using them.
+Keep new references portable with ws:repo/ and the harness path prefixes.
 
 ## Add projects and choose models
 
@@ -136,3 +194,21 @@ entire workhorse/ with that snapshot, including VERSION. Keep the existing harne
 and compare its config, projects and custom types with the new templates. Reconcile
 the marked CLAUDE.md block and HARNESS.md policy. Review ignored paths and the
 Git diff and commit the upgrade before starting another job.
+
+
+### Migrate a hand-vendored installation
+
+Finish or explicitly abandon every open job using the old runtime first. Archive
+the old checkout or tag a recoverable commit. Frozen tasks and plans may use old
+workspace names and cannot be resumed under the new layout. Keep their history
+intact and start new jobs for remaining work.
+
+1. Generate a reference install with the same project names in a fresh repository.
+   Replace the old workhorse/ with the complete snapshot including VENDORED and VERSION.
+2. Merge the new config (`vendored: true`, `harness_path: ../workhorse`, native
+   Claude settings) and update each named project to one Git workspace named
+   `repo` with quoted path `".."`. Keep _default empty. Update live guidance and
+   custom types to use ws:repo/. Remove obsolete standalone Codex entry instructions.
+3. Merge the checkpoint policy, environment notes and CLAUDE.md block. Replace old
+   absolute paths and manual Git procedures. Commit and test a new small job on
+   a dedicated branch, then verify its first checkpoint from a fresh clone.

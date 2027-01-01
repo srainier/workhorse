@@ -76,15 +76,18 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
   in project.md are required. Both paths are relative to the data root. Use absolute
   paths derived from the current checkout in commands and prompts. The vendored
   launcher and data root must be siblings in the same physical checkout.
-  `workhorse/VERSION` holds the upstream commit. Store `workhorse@<first seven hex characters>`
+  `workhorse/VENDORED` identifies the runtime. `workhorse/VERSION` holds the upstream commit. Store `workhorse@<first seven hex characters>`
   in job.md, appending `-modified` for changes under workhorse/ only.
   `resolve` rejects mismatched layouts and all results except native Claude. Halt
   with `error` on refusal. Vendored launchers refuse `start` and `run`, and standalone
   launchers refuse CLI launches against a vendored config. Native runs share session
   permissions. All CLI and Codex restrictions remain in force (§9.9).
-  The orchestrator may inspect Git state and checkpoint its job directory after
-  every task and on halt or completion per orchestrator.md §2. The owner selects
-  push (default, approved branch only), local commit or manual in HARNESS.md.
+  Record the branch and the committed workhorse tree ID in job.md. The
+  orchestrator checks Git state and checkpoints at creation, each completed step,
+  round and task, after halt renames and on completion. During long runs attempt
+  a save every 30 minutes at a quiet point (orchestrator.md §2, §7). The owner
+  selects push (default, approved origin branch only), local commit or manual
+  in HARNESS.md. A failed checkpoint stops new launches pending recovery.
 - **Config**: `<data root>/config.md`. Its frontmatter records where the harness repo is,
   where the CLIs are, which directories may hold workspaces (`allowed_workspace_roots`,
   §9.6) and defaults (see `templates/config.md`). `harness_path`, `clis` and
@@ -224,7 +227,7 @@ files written before it stay valid (§7.9).
 | `config.md` | user (`harness-run init` creates it) | `vendored` (only in vendored mode), `harness_path`, `clis` (`claude`, `codex`: absolute path or `null`), `allowed_workspace_roots` (list of absolute directory paths; unset or empty allows none, §9.6), `defaults`: `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`, `max_attempts` |
 | `project.md` | user / orchestrator at setup | `name`, `description`, `workspaces` (name, path, kind, notes), `defaults` (same keys as `config.md` `defaults`) |
 | type files | person | `name`, `description`, `provider`, `launch`, `model`, `effort`, `claude`, `codex` |
-| `job.md` | orchestrator only | `id`, `project`, `title`, `status`, `harness_version`, `created`, `updated`, `current_task`, `halt` (`reason`, `task`, `detail`, `superseded`, and for failures `provider`, `category`, `log`), `tasks` |
+| `job.md` | orchestrator only | `id`, `project`, `title`, `status`, `harness_version`, `branch` and `harness_tree` (vendored only), `created`, `updated`, `current_task`, `halt` (`reason`, `task`, `detail`, `superseded`, and for failures `provider`, `category`, `log`), `tasks` |
 | `request.md` | orchestrator (verbatim from user) | `job`, `received` |
 | `plan.md` | planner run | `job`, `tasks` (the DAG: `id`, `title`, `type`, `depends_on`, `reviewers`, and optional `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds`) |
 | `task.md` | planner run (orchestrator for `000-plan`) | `id`, `title`, `type`, `depends_on`, `inputs`, `outputs`, `workspaces`, `reviewers` (each: `name`, `type`, `focus`, optional `provider`, `launch`, `model`, `effort`, `claude`, `codex`), optional `provider`, `review_provider`, `launch`, `model`, `effort`, `claude`, `codex`, `max_rounds` |
@@ -587,6 +590,7 @@ interactive use. Subcommands:
 | `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed, interrupted, not started or an anomaly, and none running; 2: any still running; 3: nothing reported (§8.5). Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
 | `check-sandbox [--data-root <path>] [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable or, after `realpath`, not inside a directory listed in `config.md` `allowed_workspace_roots` (§9.6; the list is read only when `--writable` is given). Changes no existing file; where it can create files (the failing case), it creates probe files and removes them at once. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
+| `checkpoint --job <dir> --branch <branch> [--push]` | Vendored only. Require the branch recorded in job.md and the policy in HARNESS.md. Commit only this job, its project context/ and handoff.md. Refuse outside changes, ignored state and embedded Git repos. With explicit push authorization, publish the pinned commit to the same branch on origin and verify its ref. | Claude orchestrator (§3) |
 | `init [--data-root <path>]` | Creates a data root (§3) including `config.md` and `projects/AGENTS.md`; never overwrites. | run by the user in an ordinary terminal |
 
 For `start` and `run`, `--data-root` must come right after the subcommand, exactly once; a

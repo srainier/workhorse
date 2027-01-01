@@ -4,6 +4,9 @@ project: example-project
 title: Short title
 status: running            # running | halted | done | abandoned
 harness_version: <git commit of the harness repo when the job was created>
+# Vendored only, replace these comments with actual values before first save.
+# branch: "job-example"
+# harness_tree: <git rev-parse HEAD:workhorse>
 created: 2026-11-25T14:30
 updated: 2026-11-25T14:30
 current_task: 000-plan     # null when none is running

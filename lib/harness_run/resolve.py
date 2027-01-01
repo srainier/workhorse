@@ -103,6 +103,10 @@ def resolve_run(request, harness_repo=locations.HARNESS_REPO):
         if not isinstance(models, dict) or any(
                 value not in NATIVE_MODELS[CLAUDE] for value in models.values()):
             raise HarnessError("project:project.md: role_models must map type names to Claude aliases")
+        for key in models:
+            if not isinstance(key, str) or not locations.SLUG.fullmatch(key):
+                raise HarnessError("invalid role_models type name")
+            typefiles.find_type(job, harness_repo, key, "project:role_models")
         role = type_name.split(":")[-1]
         if role in models:
             type_fields = dict(type_fields, model=models[role])

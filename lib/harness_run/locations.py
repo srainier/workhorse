@@ -37,7 +37,7 @@ def data_root(flag=None, environ=None):
 
 
 def vendored_snapshot(repo):
-    return os.path.lexists(os.path.join(repo, "VERSION"))
+    return os.path.lexists(os.path.join(repo, "VENDORED"))
 
 
 class Job:
