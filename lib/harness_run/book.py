@@ -7,7 +7,7 @@ import secrets
 from types import SimpleNamespace
 
 from . import files, frontmatter, fsafe, lifecycle, locations, outputs, resolve, routing, timing
-from . import usage, verification, snapshots
+from . import usage, verification, snapshots, project
 from .audit import Audit
 from .errors import HarnessError
 from .evidence import (InvalidReport, directory, document, encode, findings, inspect_task,
@@ -97,6 +97,7 @@ class Book:
     def __init__(self, job, audit, args, fd, raw, state, rows):
         self.job, self.audit, self.args, self.fd = job, audit, args, fd
         self.raw, self.state, self.rows = raw, state, rows
+        self.was_halted = state.get("status") == "halted"
         self.read = audit.source
         self.project = job.project_source("project", "project.md").read_frontmatter()
 
@@ -203,6 +204,20 @@ class Book:
         lines = ["Read harness:docs/runs.md, type_file and " + self.base + "task.md.",
                  "Follow output_mode. Write output last or return only the complete document.",
                  "Read task Answers. Reconcile surviving changes from superseded runs."]
+        risks = old.get("obligations") if old else self.risks
+        if risks:
+            fields["obligations"] = risks
+            if "pages" in risks:
+                if not old:
+                    self.staged.update(self.pages)
+                lines.append("Read handoffs/" + risks["snapshot"] + "/1.json through "
+                             + str(risks["pages"]) + ".json. Match original reports by generation."
+                             " Address listed obligations and preserve citations in planning and handoff.")
+            else:
+                lines.append("For a snapshot read project --show --at HEAD using the snapshot ID. Address listed obligations and preserve citations in planning and handoff.")
+        if self.chain:
+            fields["amendments"] = self.chain
+            lines.append("Apply amendments in order. Confirm applied_amendments and all rechecks.")
         if self.task == "000-plan":
             instructions = files.Source("orchestrator", path=os.path.join(
                 locations.HARNESS_REPO, "orchestrator.md")).read_bytes().decode()
@@ -298,6 +313,12 @@ class Book:
                 continue
             self.snapshot[brief["output"]] = data
             fields = frontmatter.parse_document(data)
+            if brief["run"] == "work" and fields["status"] == "complete":
+                try:
+                    project.confirm(self.chain, fields)
+                except HarnessError:
+                    failures.append((path, "failed", "error"))
+                    continue
             if fields["status"] == "halt":
                 failures.append((path, "halt", fields["halt_reason"]))
             else:
@@ -313,6 +334,9 @@ class Book:
         # Persist the launch set only once. Individual brief files can precede
         # this update if preparation stopped halfway through the roster.
         self.unchanged()
+        for path, data in self.staged.items():
+            if path.startswith("handoffs/"):
+                put(self.fd, path, data)
         for path in paths:
             put(self.fd, path, self.staged[path])
         group = {p: self.read(p).read_frontmatter()["identity"] for p in paths}
@@ -381,6 +405,8 @@ class Book:
         self.running = False
         try:
             return self.step()
+        except project.Busy:
+            raise
         except verification.Outstanding as error:
             self.unchanged()
             self.state.pop("prepared", None)
@@ -402,7 +428,7 @@ class Book:
                 from .errors import show_path
                 self.state = state
                 state.update(status="halted", halt=dict(task=state.get("current_task"),
-                             reason="error", detail=show_path(error), superseded=[]))
+                             reason="needs-human" if isinstance(error, project.NeedsOwner) else "error", detail=show_path(error), superseded=[]))
                 self.save("error halt")
             raise
 
@@ -476,6 +502,9 @@ class Book:
         self.schedule = verification.validate(self.project.get("verification", []))
         self.maximum = self.limit("max_rounds", 3)
         self.inventory = list(self.audit.inventory(self.task))
+        boundary = project.boundary(self)
+        if boundary:
+            return boundary
         usage.reconcile(self.audit, self.inventory, self.job, identities_only=True)
         require(all((b["attempt"], b["round"]) <= (a, n) for _, b, _ in self.inventory),
                 "unexpected future brief")
@@ -606,6 +635,11 @@ class Book:
                       rounds=self.row["round"], runs=runs, carried_findings=sorted(carried),
                       finished=prior["finished"] if prior else now())
         require(not self.audit.errors, "invalid existing record")
+        if status == "done":
+            record["project_version"] = 1
+            record["obligations"], record["handoff"] = project.capture(self, carried)
+            if prior and "handoff" in prior:
+                record["handoff"] = prior["handoff"]
         if status == "done" and self.task == "000-plan":
             routing.check_copies(self.job.path)
             draft = self.base + "output/"

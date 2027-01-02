@@ -1,5 +1,10 @@
 ---
 vendored: true
+# authority_pins: {}  # Owner only, project to reviewed rule digest
+# owner_approval: null  # One exact pending decision ID
+# owner_approvals: []    # Retain approved request IDs for replay
+# owner_withdrawals: []  # Owner-declined request IDs
+# delegation_history: [] # Exact delegate event IDs before pin rotation
 harness_path: ../workhorse
 clis: {claude: null, codex: null}
 allowed_workspace_roots: []

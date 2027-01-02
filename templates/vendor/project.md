@@ -10,6 +10,7 @@ workspaces:
       Never change harness/ or workhorse/ as workspace content.
       Stage and commit only your own code paths on the current branch.
       Never push, switch or create branches, or rewrite history.
+# authority: []  # Owner rules and config pin per docs/project.md
 verification: []                    # project checks per docs/spec.md §19
 defaults: {}
 role_models: {}
@@ -19,7 +20,7 @@ role_models: {}
 
 ## Scope
 
-<scope> Use `ws:repo/` for paths from the root. Keep decisions in `context/`.
+<scope> Use `ws:repo/` for paths from the root. Inspect decisions with project --show.
 
 ## Build and verification
 

@@ -406,6 +406,17 @@ class Audit:
 def run(args, out):
     audit = Audit(args.job)
     audit.check()
+    from . import project
+    root = os.path.abspath(args.job)
+    if os.path.basename(os.path.dirname(root)) == "jobs":
+        try:
+            job = locations.locate_job(os.path.abspath(os.path.join(root, "../../../..")), root)
+            unassigned = project.inspect(job)
+            if unassigned:
+                from .evidence import encode
+                print(encode(dict(unassigned=unassigned)), file=out)
+        except (HarnessError, OSError) as exc:
+            audit.issue("project", str(exc))
     for message in audit.errors:
         print(message, file=out)
     return int(bool(audit.errors))

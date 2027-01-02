@@ -91,6 +91,8 @@ class StageTwo(support.RootCase):
         self.call("audit", fail=True)
 
     def test_links(self):
+        self.owner([dict(action="defer", job=self.rootdir.name, task=self.task_id,
+                                     severity="H", mode="delegate")])
         self.task(reviewers=self.roles, max_rounds=1)
         self.report()
         self.book()
@@ -113,6 +115,9 @@ class StageTwo(support.RootCase):
         self.book()
         self.assertEqual(frontmatter.parse_document((self.base / "record.md").read_bytes())
                          ["carried_findings"], [a, b])
+        items = self.call("project", "--show")["obligations"].values()
+        self.assertEqual(sorted(item["ref"] for item in items), [a, b])
+        self.assertTrue(all(item["links"] == result["links"] for item in items))
         self.call("audit")
 
     def test_usage(self):
@@ -315,6 +320,8 @@ print(json.dumps(v.execute(%r, b'{}')))
         self.assertEqual(len(json.loads(path.read_text())), 2)
 
     def test_promotion_and_read_only(self):
+        self.owner([dict(action="defer", job=self.rootdir.name, task=self.task_id,
+                                     severity="M", mode="delegate")])
         self.report()
         self.book()
         path = self.folder / "reviews/api.v1.md"

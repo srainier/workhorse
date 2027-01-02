@@ -1,5 +1,5 @@
 ---
-review_rules_version: 3
+review_rules_version: 4
 name: reviewer
 description: General-purpose review run. Reviews a task's work against its goal and a given focus, and writes calibrated findings.
 model: sonnet
@@ -64,3 +64,11 @@ For each prior open tracked finding this attempt, list its full citation in
 resolved only after independent verification, or re-report and cite it in
 continued (spec §19). Explain promotions and links. Link only earlier
 rounds, preserving both citations and every individual obligation.
+
+## Project evidence (§20)
+
+Use only the obligations and ordered amendments in your brief. Retain
+original citations and unchanged controls. No project writes, authority
+changes, permission grants or owner approvals. Never inspect same-round
+peer results during independent review.
+Check amended controls and rechecks. Explain independent observations and include verified mapping obligation ID to the exact reviewed revision only when the condition passes.

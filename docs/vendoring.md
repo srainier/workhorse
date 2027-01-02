@@ -134,7 +134,7 @@ workhorse/bin/harness-run checkpoint --job "$job_dir" --branch "$job_branch" --p
 
 Use the absolute job directory and the branch recorded in job.md. Omit --push
 for local mode. Manual mode refuses the command. The command saves job files,
-project context/ and handoff.md. It refuses embedded repositories. Workers commit their own code.
+project context/, decisions.md, obligations.md and handoff.md. It refuses embedded repositories. Workers commit their own code.
 Ignored application files outside these paths are never backed up. Push sends
 **all outgoing commits** to origin, then checks the remote branch against the
 saved commit. Review the destination, outgoing commits and sensitive contents.
@@ -187,7 +187,7 @@ not a filesystem boundary. Use `harness/types/` for shared custom types or
 filename and matching name and ask the planner to use it.
 
 On upgrade, replace model-only type copies with `role_models`. Check any remaining
-specialist or override against §14 and set `review_rules_version: 3` in its
+specialist or override against §14 and set `review_rules_version: 4` in its
 frontmatter. Resolve refuses types without the current declaration.
 
 The five built-in roles use Sonnet. To change three models without copying their
@@ -233,14 +233,14 @@ intact and start new jobs for remaining work.
    custom types to use ws:repo/. Remove obsolete standalone Codex entry instructions.
 3. Move project decision ledgers and project tools that should travel with job
    state under the project's context/ and update references. Commit other project
-   files separately. Checkpoints include only context/, handoff.md and the active job.
+   files separately. Checkpoints include context/, handoff.md, decisions.md, obligations.md and the active job.
 4. Merge the checkpoint policy, environment notes and CLAUDE.md block. Replace old
    absolute paths and manual Git procedures. Commit and test a new small job on
    a dedicated branch, then verify its first checkpoint from a fresh clone.
 
 ### Planning and timing on upgrade
 
-Recheck version 3 overrides against the current §14 planning and limit rules,
+Recheck version 4 overrides against the current §14 planning and limit rules,
 including independent contract review. Prefer role_models for model selection.
 The orchestrator records native observations inside each job in timing.json.
 The normal job checkpoint includes this file. Treat ignored timing evidence as
@@ -251,7 +251,7 @@ elapsed time. Leave old records alone and never backfill from provider times.
 
 ### Stage 2
 
-Pin the full runtime and upgrade overrides to role version 3, or keep
+Pin the full runtime and upgrade overrides to role version 4, or keep
 built-in roles and use role_models alone. Configure verification in project.md
 as in spec §19. Keep sanitized native import files outside Git and copy into
 the data root only while importing. Remove the staging copy before checkpoint.
@@ -263,3 +263,30 @@ Runner-installed suites live outside the snapshot. Provision them separately
 on each trusted runner. Missing or denied suites remain blocked. Do not
 change sandbox permissions to run a job-provided script. Use the ordinary
 checkpoint after each recovery, verification or usage transition.
+
+### Project evidence upgrade
+
+Follow [the migration guide](project.md) and upgrade the whole snapshot.
+Use role version 4 or model-only role_models. The owner separately commits
+reviewed rules and pins. Remove temporary approval before checkpoint.
+The two project registers, project-history.md and referenced decision
+archive pages travel with each checkpoint. When two cited jobs have
+unsaved work on the same project branch, select both explicitly.
+
+```sh
+workhorse/bin/harness-run checkpoint --job "$job_dir" --include-job "$other_job_dir" --branch "$job_branch" --push
+```
+
+Repeat --include-job for additional matching job directories. Omit --push
+for local policy. Requests and withdrawals alone do not require saving
+the other job. Keep the owner approval history in config.md and commit
+that configuration separately before moving to another clone. After restoration compare ledger heads, run audit on each
+referenced job and project --show before resuming. Restore missing source
+history before using any gate. Git divergence requires owner reconciliation.
+
+Checkpoint refuses ignored files anywhere in a cited job, including an
+otherwise clean job outside --include-job. In other selected jobs it
+refuses ignored task files and Markdown, JSON and JSONL evidence, including
+numbered handoff pages. Move disposable caches out of the evidence tree
+or have the owner correct exclusions. Never force-add private data. Outside
+changes and unrelated ignored caches in uncited jobs still produce exit 4.

@@ -20,6 +20,9 @@ def encode(value):
 
 def document(fields, body):
     text = "---\n" + "".join(k + ": " + encode(v) + "\n" for k, v in fields.items())
+    # Escape characters rejected in raw YAML without turning non-BMP
+    # characters into surrogate pairs that the subset parser rejects.
+    text = frontmatter._FORBIDDEN.sub(lambda m: "\\u%04x" % ord(m[0]), text)
     data = (text + "---\n" + body).encode()
     require(frontmatter.parse_document(data) == fields, "unsafe document round trip")
     return data
@@ -98,6 +101,7 @@ def checks(fields):
                 and row["outcome"] in ("passed", "failed", "blocked", "unrun")
                 and re.fullmatch(r"work\.md|output/[A-Za-z0-9_][\w.-]*", row["evidence"]),
                 "invalid or duplicate check")
+        require(not frontmatter._FORBIDDEN.search(encode(row)), "forbidden character in check")
         document({"check": row}, "")
         seen.add((row.get("workspace"), row["command"]))
     return rows

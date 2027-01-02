@@ -53,6 +53,8 @@ class VersionTest(support.RootCase):
                     self.assertRefused("review_rules_version", kind=kind)
                     self.type(layer, name, review_rules_version=2)
                     self.assertRefused("review_rules_version", kind=kind)
+                    self.type(layer, name, review_rules_version=3)
+                    self.assertRefused("review_rules_version", kind=kind)
                     self.type(layer, name, review_rules_version=True)
                     self.assertRefused("review_rules_version", kind=kind)
                     self.type(layer, name)

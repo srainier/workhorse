@@ -125,6 +125,7 @@ def start_briefs(args, foreground=False, environ=None):
 
 
 def _start_one(args, brief, data_root, foreground, environ):
+    from . import project, timing
     try:
         parts, kind, _reviewer, name = briefs._brief_parts(data_root, brief, args.data_root)
     except HarnessError as error:
@@ -145,15 +146,36 @@ def _start_one(args, brief, data_root, foreground, environ):
             return Outcome(brief, EXISTS, str(error))
         except LaunchRefusal as error:
             return _record_refusal(dir_fd, name, brief, error.category, str(error))
+        except project.Busy as error:
+            return Outcome(brief, REFUSED, str(error))
         except UsageError:
             raise
         except HarnessError as error:
             return _record_refusal(dir_fd, name, brief, events.REFUSED, str(error))
+        # Serialize the last check through live reservation with book and
+        # project --apply. No CLI directory exists yet if either lock is busy.
         try:
-            check_same_directory(dir_fd, os.path.dirname(plan.output_path))
-        except LaunchRefusal as error:
-            return _record_refusal(dir_fd, name, brief, error.category, str(error))
-        return _launch(dir_fd, name, kind, brief, plan, foreground)
+            tasks = fsafe.open_beneath(data_root, parts[:5])
+            try:
+                timing.lock(tasks)
+                check_same_directory(dir_fd, os.path.dirname(plan.output_path))
+                briefs.load_brief(data_root, brief, args.data_root)
+                supervisor = _reserve(dir_fd, name, kind, brief, plan)
+            finally:
+                os.close(tasks)
+        except BlockingIOError:
+            return Outcome(brief, REFUSED, "job busy, retry the same command")
+        except project.Busy as error:
+            return Outcome(brief, REFUSED, str(error))
+        except HarnessError as error:
+            return _record_refusal(dir_fd, name, brief, events.REFUSED, str(error))
+        if isinstance(supervisor, Outcome):
+            return supervisor
+        if foreground:
+            supervisor.supervise(foreground=True)
+            supervisor.close()
+            return Outcome(brief, STARTED, supervisor=supervisor)
+        return _detach(brief, supervisor)
     finally:
         os.close(dir_fd)
 
@@ -226,7 +248,7 @@ def _record_refusal(dir_fd, name, brief, category, message):
     return Outcome(brief, REFUSED, message)
 
 
-def _launch(dir_fd, name, kind, brief, plan, foreground):
+def _reserve(dir_fd, name, kind, brief, plan):
     try:
         cli_fd = fsafe.make_directory(dir_fd, name + ".cli")
     except FileExistsError:
@@ -249,11 +271,7 @@ def _launch(dir_fd, name, kind, brief, plan, foreground):
         supervisor.close()
         outcome = REFUSED if category in (events.REFUSED, events.MISSING_BINARY) else START_FAILED
         return Outcome(brief, outcome, "%s: %s" % (category, message))
-    if foreground:
-        supervisor.supervise(foreground=True)
-        supervisor.close()
-        return Outcome(brief, STARTED, supervisor=supervisor)
-    return _detach(brief, supervisor)
+    return supervisor
 
 
 def _detach(brief, supervisor):

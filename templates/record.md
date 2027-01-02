@@ -1,4 +1,5 @@
 ---
+# book records obligations and the handoff snapshot
 task: 001-example
 status: done                     # done | rejected
 attempts: 1

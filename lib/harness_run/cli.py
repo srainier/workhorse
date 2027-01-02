@@ -190,11 +190,15 @@ def build_parser():
         save = commands.add_parser("checkpoint", help="save a vendored job on its recorded branch")
         save.add_argument("--job", required=True)
         save.add_argument("--branch", required=True)
+        save.add_argument("--include-job", action="append", default=[], metavar="PATH",
+                          help="also save another job on this project branch (repeatable)")
         save.add_argument("--push", action="store_true", help="authorize push to origin")
         save.set_defaults(handler=checkpoint.save)
     from . import audit, routing
     from . import book
     book.register(commands)
+    from . import project
+    project.parser(commands)
     route = commands.add_parser("review-route", help="apply the review decision table")
     route.add_argument("--round", required=True, type=int)
     route.add_argument("--max-rounds", required=True, type=int)

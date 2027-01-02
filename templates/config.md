@@ -1,5 +1,10 @@
 ---
 # Where the harness repo is checked out. Read only from this file.
+# authority_pins: {}  # Owner only, project to reviewed rule digest
+# owner_approval: null  # One exact pending decision ID
+# owner_approvals: []    # Retain approved request IDs for replay
+# owner_withdrawals: []  # Owner-declined request IDs
+# delegation_history: [] # Exact delegate event IDs before pin rotation
 harness_path: /Users/shane/air/harness
 # Where the CLIs are, for CLI runs. Read only from this file. Absolute path, or null to
 # look them up on PATH. A Codex orchestrator needs both set (its rule disables PATH lookup).

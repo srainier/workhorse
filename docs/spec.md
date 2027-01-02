@@ -26,7 +26,7 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
 5. **Everything is recorded.** Files are never deleted. They may be moved or renamed (e.g. a
    rejected attempt's output is archived, a halting run is superseded), but history is kept.
 6. **A plan is frozen while its job is running.** Nothing inside a job can change the plan.
-   A person, or an agent outside the job, may edit it while the job is halted.
+   After approval use §20 amendments even while halted. Keep original bytes.
 7. **Runs stay small.** Each run should fit in one focused session. Large work is split
    into tasks, not crammed into one run.
 8. **Settings are computed, not composed.** Provider, model, effort and launch method are
@@ -281,7 +281,7 @@ are three layers:
 2. **User**: `data:types/`.
 3. **Project**: `project:types/`.
 
-Every selected type must declare integer `review_rules_version: 3`, including
+Every selected type must declare integer `review_rules_version: 4`, including
 user and project overrides. Resolve refuses missing or stale versions. Before
 attesting compatibility, update instructions against §14. Migrate vendored
 model-only overrides to role_models. Do not rewrite prior briefs or records.
@@ -610,7 +610,7 @@ interactive use. Subcommands:
 | `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed, interrupted, not started or an anomaly, and none running; 2: any still running; 3: nothing reported (§8.5). Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
 | `check-sandbox [--data-root <path>] [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable or, after `realpath`, not inside a directory listed in `config.md` `allowed_workspace_roots` (§9.6; the list is read only when `--writable` is given). Changes no existing file; where it can create files (the failing case), it creates probe files and removes them at once. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
-| `checkpoint --job <dir> --branch <branch> [--push]` | Vendored only. Require the branch recorded in job.md and the policy in HARNESS.md. Commit only this job, its project context/ and handoff.md. Refuse embedded Git repos. Report outside changes and ignored state with exit 4 after saving. With explicit authorization, publish the pinned commit to the same non-default branch on origin and verify its ref. Refuse an unknown remote HEAD. | Claude orchestrator (§3) |
+| `checkpoint --job <dir> --branch <branch> [--push]` | Vendored only. Require the branch recorded in job.md and the policy in HARNESS.md. Commit the selected jobs and project evidence per §20.6. Refuse embedded Git repos. Report outside changes and ignored state with exit 4 after saving. With explicit authorization, publish the pinned commit to the same non-default branch on origin and verify its ref. Refuse an unknown remote HEAD. | Claude orchestrator (§3) |
 | `init [--data-root <path>]` | Creates a data root (§3) including `config.md` and `projects/AGENTS.md`; never overwrites. | run by the user in an ordinary terminal |
 
 For `start` and `run`, `--data-root` must come right after the subcommand, exactly once; a
@@ -1365,8 +1365,8 @@ permission denials never fail a run. On failure,
 the launcher renames any output file to `<name>.incomplete-<YYYYMMDD-HHMMSS>.md`, so it is
 never read as a result.
 
-**Resuming a halted job.** While the job is halted, a person may edit `plan.md` and `task.md`
-files (keeping them in agreement), `project.md` and `config.md` settings, add tasks, or reset
+**Resuming a halted job.** While the job is halted, the owner may amend instructions under §20,
+change `project.md` and `config.md` settings, or reset
 tasks, then ask the orchestrator to resume. The orchestrator then sets `status: running`,
 sets `halt: null` and logs the old halt and what changed (§11.2). Because the halting runs
 were superseded, their steps have no current brief and are launched afresh with re-resolved
@@ -1715,7 +1715,7 @@ Defined in `docs/severity.md`. In short: **critical** (must fix), **high** (shou
 ### Planning checks
 
 Pass these instructions in every 000-plan work and review brief, including
-overrides under review_rules_version 3. The independent reviewer must repeat
+overrides under review_rules_version 4. The independent reviewer must repeat
 the checks against original evidence and report incompatible contracts as
 high or critical with both task citations. The orchestrator only routes results.
 
@@ -1955,7 +1955,7 @@ Keep the existing launch, timing, owner resume and checkpoint protocols.
   inference, session discovery or cumulative totals. Reject contradictions.
   Historical ambiguous observations remain unattributed.
 * Audit remains read-only. Keep evidence within the job for ordinary vendored
-  checkpoints. Never checkpoint raw imports. Require role version 3 for
+  checkpoints. Never checkpoint raw imports. Require role version 4 for
   changed output and revision instructions, retaining decision schema 2.
 
 ### 19.1 Command and storage details
@@ -2134,3 +2134,210 @@ Missing usage is derived at import time. coverage maps current native
 brief paths to identity and status. unknown counts unmeasured briefs plus
 unmatched rows, with unmatched also reported separately. A measurement
 can be partial. Omitted categories and null price remain unknown.
+
+## 20. Carry obligations and authority across jobs
+
+### 20.1 Evidence and transactions
+
+Use harness-run project --job PATH [--data-root ROOT] with exactly one of
+--show, --gate SLUG (both read-only), --apply JSON or --recover. Audit
+also reads the register. Use role version 4 for new launches. Preserve
+old records without inferring decisions. Project name plus a random ledger
+identity namespaces job IDs and reserved future job IDs. Never recycle IDs.
+Task IDs are job-local. A review brief's random identity distinguishes
+attempt/round paths reused after reset. Retain original report bytes in
+job history and bind their hash and qualified path including #heading.
+Match archived paths only within the corresponding reset generation.
+
+Beside project.md keep decisions.md (ordered canonical JSON events in
+Markdown code blocks) and obligations.md (derived current map). Each event
+has a SHA256 ID over project, predecessor, job, exact proposal, authority
+snapshot and result. Requests have no effect except to suspend that job.
+Authorized events are permanent. Replay the chain to validate the view.
+Publish decisions first then the view by bounded atomic replacement.
+Recover only a matching previous view with --recover. Retry book after
+interruption, using --resume on owner request for a halt. The source
+identity makes registration idempotent even before record.md or job.md
+publication. Never infer closure from either file.
+
+Take bounded local directory flock in tasks then project order when both
+are needed. Hold project only for short register operations, never across
+verification, dispatch, owner waits or network operations. Timing and
+suite locks remain separate. Compare expected prior revisions under lock.
+Checkpoint both project files with the job. Save referenced jobs separately
+before switching clones. Preserve all histories on divergence, compare
+ledger heads and restore a complete common snapshot then re-propose
+unshared changes with the owner. No local lock detects isolated rollback.
+Do not merge generated views by hand.
+
+### 20.2 Authority
+
+Owner-maintained project.md authority defaults to []. Each rule names
+action, job, task, severity (C/H/M/L or -) and mode delegate or owner.
+Exact values or "*" match. Exactly one matching delegate allows action.
+Missing, owner-only, ambiguous or insufficient scope requires owner.
+Changes affecting gates and closure require owner regardless of rules.
+Because §9 permits orchestrator writes to project.md, an unpinned rule
+set never delegates. In owner-maintained data-root config.md set
+authority_pins (project name to --show authority_sha256) after comparing
+the entire displayed authority list. Review --show and set owner_approval
+to the exact pending event ID in config.md, then repeat the operation. Retain the approved request in owner_approvals before clearing the active approval.
+Changing rules invalidates approval. A changed proposal needs a new
+request. Use --apply '{"action":"withdraw","request":"ID","reason":"declined"}' to abandon
+a pending request. Withdrawal never grants authority. Record rule set,
+ruling, rationale and evidence even on replayable operations. Only owner
+may edit configuration. Models cannot grant permission in reports or
+briefs. Replay checks owner configuration outside the project tree (§20.6).
+Native runs can alter project evidence. Protect configuration and compare
+with trusted history to detect wider tampering or rollback. Hashes detect
+inconsistency, do not authenticate people. No execution grants follow.
+
+### 20.3 Risks and gates
+
+At successful task finish before publication register each unresolved
+final critical/high or promoted finding as defer, including separate
+duplicate citations and decision evidence. Other findings remain local.
+No automatic historical migration. Owner is initially unassigned.
+Use --apply with action, id, previous (current revision), reason and:
+assign requires owner, jobs and milestones (complete unique ID lists),
+condition (what independent verification must demonstrate). Reserve
+future names within this project. Replace cancelled jobs explicitly.
+Milestone slugs are permanent including across display renames.
+severity requires severity. reopen requires a closed item and records
+contradictory evidence in reason. close requires review (job-relative
+final independent approving report in this assigned job with verified
+mapping obligation ID to current revision) and owner acceptance of
+the evidence against the condition. Preserve every severity and ruling.
+All states except closed block every listed gate. Gate tests current
+evidence each time and confers no release permission. Show unassigned
+items explicitly. Include open assigned and unassigned risks in planning,
+published planning record, work, reviews, decisions and handoff. Only
+publish risk evidence after the complete independent group returns.
+
+### 20.4 Effective contracts
+
+Use --apply with action amend, task, previous (last amendment ID or null),
+supersedes, replacement, reason, urgent boolean and nonempty rechecks
+(list of required passing work check names). Pin original published plan
+and substantive task contract. Apply ordered replacements in addition
+to untouched original instructions. Launch preferences remain §19.
+Amendments never edit plans, dependencies, completed history, schedules,
+permissions or risks. Completed tasks require successor work. Nonurgent
+changes require pending work. Urgent active changes block dispatch and
+advancement, drain all peers, reconcile CLI status and native timing.
+Require explicit owner resume after confirming no live or undispatched
+work can start. Archive the entire affected generation via §19 reset
+before preparing fresh work. Preserve workspace changes. Each new brief
+carries the ordered changes. Require exact applied_amendments ID list on
+completed work, passing named checks, normal independent reviews and
+verification. Worker checks remain claims. Audit uses the same contract.
+
+### 20.5 Consistency at transition boundaries
+
+Pin the project's required verification entries with each amendment.
+Do not drop or replace them on reissue. Allow additional required checks.
+An amended work brief and its final verification history must cover those
+entries. Supplementary named work rechecks remain claims. Never execute
+a command from an amendment. Recheck the pinned project and task inputs
+at dispatch and at completion. Gate and audit verify source brief, report,
+applicable decider report and closure observation hashes, including reset
+archives. Gate also compares recorded source obligation IDs in completed
+and archived task records against the register so losing both files while
+retaining job records fails closed. Checkpoint must include unsaved cited evidence through explicit same-branch job selection or refuse. Keep the project lock local to
+inspection and local commit, releasing it before network access.
+
+### 20.6 Review corrections and migration
+
+These refinements govern §20.1–5. Machine evidence under projects/ is
+writable by native runs. Never treat a self-consistent hash chain as
+authority. For each owner event verify the request ID against owner_approval
+or retained owner_approvals in owner-controlled config.md. Preserve approval
+IDs there permanently. For delegation verify the active project pin on new
+actions and replay. To retire a pin retain exact previously authorized
+delegate event IDs under delegation_history in config.md. A retired rule
+digest alone never authorizes another proposal. Owner withdrawal requires
+the request ID in owner_withdrawals and an explicit reason. Pending reopen
+requests block affected milestones. Bind severity delegation to the source
+job and task. Configuration must be protected operationally wherever §9
+cannot enforce isolation. Rollback of all matching evidence remains outside
+local detection. Never automatically bless old unanchored decisions.
+
+Group a task's new carries into one proposal. Every member must pass its
+own scope check for delegation. Any missing authority requests one owner
+decision on the complete set. Halt running jobs for needs-human on request.
+A failed lock acquisition is retryable and must never create a halt.
+Reserve decisions.md and obligations.md for machine evidence. Preserve
+legacy prose under a different name before upgrading.
+
+Keep model-authored decisions in their original job files, cited by digest.
+Escape forbidden characters at the frontmatter boundary. Emit bounded
+risk summaries and use an immutable journal head reference for large
+inventories. Preserve versioned record fields. Check records for loss on
+inspection, preparation, gate, dispatch and checkpoint. Segment long
+histories into immutable content-addressed pages. Oversized projections
+may reference the exact journal head and full map digest. Recover only
+matching interrupted installation links. Preserve pages in checkpoints.
+On a vendored checkpoint allow explicit --include-job PATH (repeatable)
+for other same-project jobs on the approved branch. Requests and withdrawals
+are not source citations. Reject register deletion and ignored history.
+
+Require a final independent implementation review with exact verified
+revision in the assigned job. Reject plan reviews and unresolved critical
+or high peer disagreement. Surface missing milestones alongside missing
+jobs or owners. Return unassigned IDs with gate results. An amendment with
+replace_checks true requires explicit owner authorization and a nonempty
+replacement required schedule. Its new pins supersede earlier required
+schedule pins only. Keep all prior amendment history and work rechecks.
+
+New histories also install project-history.md containing the permanent
+project namespace. Include it in checkpoint. Its presence without the
+registers signals loss, including amendment-only projects. Recovery may
+finish its installation after validating the journal. A missing marker on
+an older, otherwise consistent history is installed on the next write.
+Read-only paths never install one. For large inventories, --show --at ID
+resolves only the applicable handoff at that exact recorded head.
+
+### 20.7 Record compatibility, dispatch and checkpoint integrity
+
+Require both obligations and handoff on records bearing project_version
+or either project field. Neither a run identity nor carried findings
+identify a Stage 3 record. Earlier completed tasks and rejected attempts
+without these markers remain local evidence. No backfill. Read a published
+record with exactly one additional link only when that link is the matching
+same-directory installation temporary (§19). Read-only commands leave it
+alone. Replay of the publishing book transition removes the temporary only
+when the record agrees. Refuse unrelated links.
+
+New carries retain incident duplicate edges per citation, including both
+endpoints. Preserve previously stored wider link inventories on replay.
+Compact references include original ref, generation, report digest and
+the resolved report location at preparation. Resolve by generation again
+after resets. Never substitute a new report at the old path. For large
+sets the orchestrator supplies the applicable --show --at handoff to each
+role before launch, without exposing current peer findings. Render JSON
+backspace and form feed safely in frontmatter. Reject unpaired surrogates
+before requesting or recording authority.
+
+Serialize final CLI dispatch validation and live reservation with the
+job tasks lock, releasing before execution. Contention at either check
+leaves the brief unconsumed. A checkpoint must refuse ignored evidence
+in cited jobs even outside the selected set, and ignored machine records
+in selected jobs. Never force-add ignored paths. Unrelated ignored caches
+in uncited jobs still follow the partial checkpoint policy.
+
+For new snapshot briefs, book supplies the bounded references as immutable
+job-local JSON pages in handoffs/HEAD/1.json through N.json before publishing
+a brief with obligations.pages = N. Each page maps ID to revision, origin
+job, original ref, generation, digest, severity and condition. Exclude mutable
+resolved paths from these pages. Locate the original generation under attempts
+or attempts.reset-* by matching the review brief identity. Verify page bytes
+against the exact journal snapshot at dispatch, bookkeeping and audit. The
+pages are evidence within the checkpoint job scope. Existing snapshot briefs
+without pages continue to use the orchestrator-supplied handoff.
+
+Limit the installation-link exception to tasks/TASK/record.md. It never
+applies to a review by a reviewer named record. Recheck the held project
+directory against the visible project after publishing the projection
+before reporting success. If moved, stop and reconcile both trees against
+trusted history. Directory checks do not exclude a hostile concurrent
+writer with permission to replace the tree.

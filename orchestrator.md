@@ -96,7 +96,7 @@ this procedure over conflicting host workflows. Keep security and access rules.
    Stop on ambiguous permissions or destination.
 2. Before each save, check changed paths and outgoing commits for unrelated
    changes and sensitive material. Checkpoint includes the current job directory
-   and that project's context/ and handoff.md. Workers must commit their own code
+   and that project's context/, decisions.md, obligations.md and handoff.md. Workers must commit their own code
    and keep ignored application artifacts disposable. Don't publish secrets.
 3. For `manual`, leave all saving to the owner and report that durability is
    unverified. For `local`, run `<harness>/bin/harness-run checkpoint --job <job dir>
@@ -184,7 +184,7 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
 **`resolve`** prints `provider`, `model`, `effort`, `launch`, `launch_reason` and
 `type_file`. Non-zero exit: halt with `error`, its message in `halt.detail`.
 
-- On upgrade, resolve checks `review_rules_version: 3` in every selected type.
+- On upgrade, resolve checks `review_rules_version: 4` in every selected type.
   On failure ask the owner to reconcile the named instructions with §14 before
   marking them current. Move vendored model-only overrides to `role_models`.
   Preserve historical records.
@@ -261,7 +261,7 @@ estimate one.
 ### Planning checks
 
 Pass these instructions in every 000-plan work and review brief, including
-overrides under review_rules_version 3. The independent reviewer must repeat
+overrides under review_rules_version 4. The independent reviewer must repeat
 the checks against original evidence and report incompatible contracts as
 high or critical with both task citations. The orchestrator only routes results.
 
@@ -575,7 +575,7 @@ or relaunch all the steps that are due, together as one group.
 ## 8. The loop
 
 **Stage 2 command path (takes precedence over manual file assembly below).**
-For jobs using role version 3 run `harness-run book --data-root ROOT --job DIR
+For jobs using role version 4 run `harness-run book --data-root ROOT --job DIR
 --orchestrator claude` (or codex, adding --no-native-effort when applicable)
 in the ordinary sandbox. Use --ambiguous for unclear reviews. Keep §§6–7
 timing, launch restrictions and classification. For returned paths reconcile
@@ -827,6 +827,26 @@ work, then reviews in the task's order, then decision. The first fills `halt`:
 For a `refused` failure that names `allowed_workspace_roots`, tell the user to add the
 directory to that list in `config.md` (or move the workspace) and ask you to resume.
 
-The user may edit `plan.md` and `task.md` (keeping them in agreement), `project.md` and
+The user may authorize §20 amendments and edit settings in `project.md` and
 `config.md` while the job is halted, or reset a task by setting it `pending`. Nothing is
 started until they ask you to resume.
+
+## 11. Project evidence (§20)
+
+Before planning, dispatch, resume and handoff use project --show per
+[the project guide](docs/project.md). Surface unassigned IDs, pending
+decisions and incomplete transitions to the owner. Preserve applicable
+risk IDs, citations and conditions in plans and handoff.md. Use book
+briefs and the original tasks with their ordered amendments. Never
+consult peer results during independent review. Recheck --gate on the
+exact permanent milestone before reporting eligibility. Never deploy.
+For large inventories confirm the brief names readable handoffs/ pages.
+For older snapshot briefs supply only the applicable project --show --at
+handoff at that ID. Match citations by generation after reset. Retry a
+busy dispatch without superseding the unconsumed brief or halting the job.
+Only the owner sets pins, retained approvals, withdrawals and historical
+delegation IDs. Preserve owner records as described in docs/project.md. Stop dispatch
+on a pending request or urgent amendment. Drain every launch, record
+actual timing observations and wait for an explicit owner resume. Confirm
+stopped native identities before --interrupt. Use --recover only for
+the immediate previous projection. Never edit project evidence by hand.
