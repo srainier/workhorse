@@ -59,6 +59,17 @@ class RootCase(unittest.TestCase):
         fields["defaults"] = defaults or {}
         return self.write(os.path.join(self.project_dir, "project.md"), document(fields))
 
+    def owner(self, rules=None, approval=None):
+        from harness_run import project, frontmatter
+        path = os.path.join(self.root, "config.md")
+        with open(path, "rb") as handle:
+            fields = frontmatter.parse_document(handle.read())
+        if rules is not None:
+            self.project(authority=rules)
+            fields["authority_pins"] = dict(demo=project.identity(rules))
+        fields["owner_approval"] = approval
+        self.write(path, document(fields))
+
     def task_path(self, name="task.md"):
         return os.path.join(self.job, "tasks", self.task_id, name)
 

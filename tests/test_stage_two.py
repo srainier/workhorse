@@ -91,7 +91,7 @@ class StageTwo(support.RootCase):
         self.call("audit", fail=True)
 
     def test_links(self):
-        self.project(authority=[dict(action="defer", job=self.rootdir.name, task=self.task_id,
+        self.owner([dict(action="defer", job=self.rootdir.name, task=self.task_id,
                                      severity="H", mode="delegate")])
         self.task(reviewers=self.roles, max_rounds=1)
         self.report()
@@ -317,7 +317,7 @@ print(json.dumps(v.execute(%r, b'{}')))
         self.assertEqual(len(json.loads(path.read_text())), 2)
 
     def test_promotion_and_read_only(self):
-        self.project(authority=[dict(action="defer", job=self.rootdir.name, task=self.task_id,
+        self.owner([dict(action="defer", job=self.rootdir.name, task=self.task_id,
                                      severity="M", mode="delegate")])
         self.report()
         self.book()

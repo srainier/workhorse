@@ -38,7 +38,7 @@ class Project(support.RootCase):
     def approve(self, p):
         self.apply(p, True)
         key = self.show()["pending"][self.rootdir.name]["id"]
-        self.project(authority=self.show()["pending"][self.rootdir.name]["rules"], owner_approval=key)
+        self.owner(approval=key)
         return self.apply(p)["id"]
 
     def rule(self, action="defer", **kw):
@@ -63,7 +63,7 @@ class Project(support.RootCase):
         self.assertEqual(self.book(), "halted")
         self.project(owner_approval="forged")
         self.book("--resume", fail=True)
-        self.project(owner_approval=pending)
+        self.owner(approval=pending)
         self.book("--resume")
         self.assertEqual(self.book(), "done")
         state = self.show()
@@ -72,7 +72,7 @@ class Project(support.RootCase):
         self.assertEqual(len(state["decisions"]), 2)
 
     def test_successor(self):
-        self.project(authority=[self.rule()])
+        self.owner([self.rule()])
         self.defer()
         key, = self.show()["unassigned"]
         assign = dict(action="assign", id=key, previous=self.show()["obligations"][key]["revision"],
@@ -104,7 +104,7 @@ class Project(support.RootCase):
                     supersedes="old", replacement="new", urgent=True, rechecks=["api"])
 
     def test_urgent(self):
-        self.project(authority=[self.rule("amend")])
+        self.owner([self.rule("amend")])
         plan = (self.rootdir / "plan.md").read_bytes()
         path, = self.book()
         token = parse_document((self.rootdir / path).read_bytes())["identity"]
@@ -134,15 +134,16 @@ class Project(support.RootCase):
                                    [dict(rule, job="other")], [dict(rule, severity="L")])):
             self.new_job("j" + str(i))
             rules = [dict(r, job=self.rootdir.name if r["job"] != "other" else "other") for r in rules]
-            self.project(authority=rules)
+            self.owner(rules)
             self.apply(self.amendment(), True)
             request = self.show()["pending"][self.rootdir.name]["id"]
-            self.project(owner_approval=request)
+            self.project(authority=[], owner_approval=request)
+            self.owner(approval=request)
             self.apply(self.amendment(), True)
             self.apply(dict(action="withdraw", request=request))
 
     def test_concurrent_and_recover(self):
-        self.project(authority=[self.rule("amend", job="*")])
+        self.owner([self.rule("amend", job="*")])
         jobs = [self.job]
         self.new_job("other")
         jobs.append(self.job)

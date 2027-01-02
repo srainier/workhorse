@@ -32,6 +32,16 @@ def read(fd, name):
     return data
 
 
+def owner_config(job):
+    fd = fsafe.open_beneath(job.data_root, [])
+    try:
+        data = read(fd, "config.md")
+        require(data, "missing owner configuration")
+        return frontmatter.parse_document(data)
+    finally:
+        os.close(fd)
+
+
 def delegated(rules, scope):
     require(isinstance(rules, list), "expected authority list")
     matches = []
@@ -116,6 +126,7 @@ class Register:
             if event["result"] == "request" or p["action"] not in ("defer", "close"):
                 continue
             job = locations.Job(self.job.data_root, self.job.project, event["job"])
+            locations.locate_job(job.data_root, job.path)
             audit = Audit(job.path)
             ref, _, heading = p.get("ref", p.get("review")).partition("#")
             task = ref.split("/")[1]
@@ -179,10 +190,11 @@ class Register:
             del self.pending[job]
         else:
             scope = self.scope(job, p)
-            allowed = delegated(body["rules"], scope)
+            allowed = delegated(body["rules"], scope) and body["pin"] == identity(body["rules"])
             if pending:
                 require(result == "owner" and body["approval"] == pending["id"]
-                        and p == pending["proposal"] and body["rules"] == pending["rules"],
+                        and p == pending["proposal"] and body["rules"] == pending["rules"]
+                        and body["pin"] == pending["pin"],
                         "stale approval")
                 del self.pending[job]
             elif allowed:
@@ -196,11 +208,12 @@ class Register:
 
     def submit(self, proposal):
         job = self.job.job_id
-        config = frontmatter.parse_document(read(self.fd, "project.md"))
-        rules = config.get("authority", [])
+        rules = frontmatter.parse_document(read(self.fd, "project.md")).get("authority", [])
+        config = owner_config(self.job)
+        pin = config.get("authority_pins", {}).get(self.job.project)
         pending = self.pending.get(job)
         body = dict(project=self.project, parent=self.events[-1]["id"] if self.events else None,
-                    job=job, proposal=proposal, rules=rules)
+                    job=job, proposal=proposal, rules=rules, pin=pin)
         if proposal["action"] == "withdraw":
             body.update(result="withdraw")
         elif pending:
@@ -210,7 +223,7 @@ class Register:
                     "owner approval required " + pending["id"])
             body.update(result="owner", approval=pending["id"])
         else:
-            allowed = delegated(rules, self.scope(job, proposal))
+            allowed = delegated(rules, self.scope(job, proposal)) and pin == identity(rules)
             body.update(result="delegate" if allowed else "request")
         event = dict(body, id=identity(body))
         self.replay(event)
@@ -318,7 +331,9 @@ def run(args, out):
                 require(not blockers, "blocked by " + encode(blockers))
                 result = dict(eligible=args.gate, head=reg.events[-1]["id"] if reg.events else None)
             else:
-                result = dict(obligations=reg.items, decisions=reg.events, pending=reg.pending,
+                rules = frontmatter.parse_document(read(reg.fd, "project.md")).get("authority", [])
+                result = dict(authority=rules, authority_sha256=identity(rules),
+                              obligations=reg.items, decisions=reg.events, pending=reg.pending,
                               handoff=reg.relevant(), unassigned=[k for k, v in reg.items.items()
                               if v["state"] != "closed" and (not v["jobs"] or not v["owner"])])
             print(encode(result), file=out)
@@ -377,7 +392,7 @@ def boundary(book):
         pending = reg.pending.get(book.job.job_id)
         if pending:
             require(pending["proposal"]["action"] == "defer"
-                    and book.project.get("owner_approval") == pending["id"],
+                    and owner_config(book.job).get("owner_approval") == pending["id"],
                     "owner decision required " + pending["id"])
         book.chain = effective(reg, book.task)
         book.risks = reg.relevant()
@@ -392,8 +407,7 @@ def boundary(book):
     raw, error = fsafe.read_at(book.fd, timing.FILE, timing.LIMIT)
     require(not error or error == "missing", "cannot verify timing")
     events = load(raw) if raw else []
-    ended = {e["run"] for e in events if e["event"] in ("complete", "interrupt")}
-    require(not any(e["event"] == "launch" and e["run"] not in ended for e in events),
+    require(not timing.replay(events, book.job.project + "/" + book.job.job_id)["outstanding"],
             "reconcile outstanding timing runs")
     for path, b in active:
         if b["launch"] == "cli":
