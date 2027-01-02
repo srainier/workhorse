@@ -177,7 +177,7 @@ def findings(audit, inventory):
 
 def inspect_task(audit, row, expected):
     """Recompute from original evidence, never start a check during audit."""
-    from . import verification
+    from . import lifecycle, verification
     inventory = [(p, b, r) for p, (b, r) in expected.items()]
     if not any("identity" in b for _, b, _ in inventory):
         return
@@ -189,6 +189,11 @@ def inspect_task(audit, row, expected):
                 require(report["state"] != "open", "missing disposition " + ref)
     contract = audit.source("tasks/" + row["id"] + "/task.md").read_frontmatter()
     for path, brief, result in inventory:
+        if result == "succeeded" and brief.get("launch") == "cli":
+            if row["status"] != "running" or (brief["attempt"], brief["round"]) != (
+                    row["attempt"], row["round"]):
+                require(lifecycle.report(os.path.join(audit.root, path)).state == "succeeded",
+                        "missing successful CLI status " + path)
         if result != "succeeded" or brief["run"] != "work":
             continue
         folder = path[:-len("work.brief.md")]
@@ -196,9 +201,11 @@ def inspect_task(audit, row, expected):
         require(brief.get("roster") == contract.get("reviewers", []), "changed reviewer roster")
         if final and row["status"] == "running":
             continue
+        work_hash = hashlib.sha256(audit.source(folder + "work.md").read_bytes()).hexdigest()
         for role in brief["roster"]:
             review = folder + "reviews/" + role["name"] + ".brief.md"
-            require(review in expected and expected[review][0].get("focus") == role["focus"],
+            require(review in expected and expected[review][0].get("focus") == role["focus"]
+                    and expected[review][0].get("work_sha256") == work_hash,
                     "missing or changed scheduled review " + review)
         if final and row["status"] == "done":
             for phase in ("review", "finish"):

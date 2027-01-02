@@ -419,7 +419,7 @@ class CheckpointTest(support.RootCase):
         import json
         shutil.copytree(Path(support.REPO) / "types", self.repo / "workhorse/types")
         project = self.project / "project.md"
-        project.write_text(project.read_text().replace("role_models: {}", """role_models: {worker: opus}
+        project.write_text(project.read_text().replace("verification: []", "").replace("role_models: {}", """role_models: {worker: opus}
 verification:
   - {id: api, kind: json, file: api.json, required: true, phases: [review], seconds: 3}"""))
         self.git("add", "workhorse/types", "harness/projects/demo/project.md")

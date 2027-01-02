@@ -10,7 +10,7 @@ from . import files, frontmatter, fsafe, lifecycle, locations, outputs, resolve,
 from . import usage, verification
 from .audit import Audit
 from .errors import HarnessError
-from .evidence import directory, document, encode, findings, optional, put, require
+from .evidence import directory, document, encode, findings, inspect_task, optional, put, require
 
 
 def register(commands):
@@ -111,6 +111,8 @@ class Book:
         halt = False
         for path, cause, reason in failures:
             suffix = ".superseded-" + cause + datetime.now().strftime("-%Y%m%d-%H%M%S")
+            require(not any(p == path[:-3] + suffix + ".md" for p, _, _ in self.inventory),
+                    "supersession timestamp occupied, retry in one second")
             entries.append([path, suffix])
             if cause != "interrupted" or any(p.startswith(path[:-3] + ".superseded-interrupted-")
                                               for p, _, _ in self.inventory):
@@ -118,8 +120,22 @@ class Book:
         self.state["archiving"] = entries
         if halt:
             refs = [p[:-3] + s + ".md" for p, s in entries]
+            path, cause, reason = failures[0]
+            detail = refs[0]
+            extra = {}
+            if cause == "failed":
+                brief = self.read(path).read_frontmatter()
+                extra.update(provider=brief["provider"], category="invalid-output", log=None)
+                if brief["launch"] == "cli":
+                    report = lifecycle.report(os.path.join(self.job.path, path))
+                    folder = path[:-9] + ".cli" + entries[0][1] + "/"
+                    detail = folder + "status.json"
+                    extra.update(category=report.category or "crash",
+                                 log=folder + "events.jsonl" if report.log else None)
+            elif cause == "halt":
+                detail = path[:-9] + entries[0][1] + ".md"
             self.state.update(status="halted", halt=dict(task=self.task, superseded=refs,
-                              detail=refs[0], reason=failures[0][2]))
+                              detail=detail, reason=reason, **extra))
         self.save("archiving " + self.task)
         return self.recover()
 
@@ -130,8 +146,6 @@ class Book:
         if current:
             return current
         done = {t for t, r in self.rows.items() if r["status"] == "done"}
-        require(not ("000-plan" in done and len(self.rows) == 1),
-                "recorded plan needs §14 publication recovery")
         if done == self.rows.keys():
             self.state.update(status="done")
             return None
@@ -187,6 +201,10 @@ class Book:
             lines.append("Inspect " + self.folder + "work.md and applicable verification.json.")
         if role:
             fields["focus"] = role["focus"]
+            for _, previous, outcome in self.inventory:
+                if previous.get("reviewer") == name and outcome == "succeeded":
+                    require(all(fields[key] == previous.get(key) for key in
+                                (*resolve.OUTPUT_FIELDS, "focus")), "changed reviewer settings")
             lines.append("Focus: " + role["focus"] + ". Check changes, earlier findings and "
                          "previously clean controls. Broaden beyond the diff for changed boundaries, "
                          "interfaces, schemas, units, dependencies, ownership, security or configuration. "
@@ -386,6 +404,7 @@ class Book:
         self.unchanged()
         self.row.update(status=status)
         expected = {p: (b, r) for p, b, r in self.inventory}
+        inspect_task(self.audit, self.row, expected)
         carried = self.audit.evidence(self.row, expected)
         require(not self.audit.errors, ", ".join(self.audit.errors))
         runs = []
@@ -416,6 +435,7 @@ class Book:
                 self.state["tasks"].append(dict(id=task, status="pending"))
             put(self.fd, "plan.md", plan.read_bytes())
         put(self.fd, path, document(record, "# Record: " + self.task + "\n"))
+        self.unchanged()
         self.state.update(current_task=None)
         if all(row["status"] == "done" for row in self.state["tasks"]):
             self.state.update(status="done")

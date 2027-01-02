@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 
 import support
+import lifecyclesupport as lifecycle_support
 from harness_run import frontmatter, verification
 
 
@@ -268,7 +269,96 @@ print(json.dumps(v.execute(%r, b'{}')))
         self.assertFalse((self.folder / "reviews").exists())
 
 
-import lifecyclesupport as lifecycle_support
+    def test_review_snapshot(self):
+        self.report()
+        self.book()
+        self.review("api.v1")
+        self.review("security")
+        self.write(self.folder / "work.md", support.document(self.work, "altered"))
+        self.book(fail=True)
+        self.assertFalse((self.base / "record.md").exists())
+
+    def test_recover_halting_output(self):
+        self.report()
+        self.write(self.folder / "work.md", support.document(dict(status="halt",
+                   halt_reason="needs-human", checks=[])))
+        state = frontmatter.parse_document((self.rootdir / "job.md").read_bytes())
+        brief, = state["prepared"]
+        suffix = ".superseded-halt-20260101-010101"
+        state.update(archiving=[[brief, suffix]], status="halted",
+                     halt=dict(task=self.task_id, reason="needs-human",
+                               superseded=[brief[:-3] + suffix + ".md"]))
+        self.write(self.rootdir / "job.md", support.document(state))
+        (self.folder / "work.md").rename(self.folder / ("work" + suffix + ".md"))
+        self.book()
+        self.assertEqual(self.book(), "halted")
+        self.assertTrue((self.rootdir / (brief[:-3] + suffix + ".md")).is_file())
+        self.assertFalse((self.rootdir / brief).exists())
+
+    def test_verification_recovery(self):
+        self.project(verification=[self.spec])
+        self.write(self.base / "output/api.json", "{}")
+        self.report()
+        self.book()
+        path = self.folder / "verification.json"
+        first, = json.loads(path.read_text())
+        path.write_text(json.dumps([dict(first, outcome="unrun", exit=None)]))
+        self.book()
+        self.assertEqual([r["outcome"] for r in json.loads(path.read_text())],
+                         ["interrupted", "passed"])
+        self.book()
+        self.assertEqual(len(json.loads(path.read_text())), 2)
+
+    def test_promotion_and_read_only(self):
+        self.report()
+        self.book()
+        path = self.folder / "reviews/api.v1.md"
+        def submit(promoted):
+            self.write(path, support.document(dict(status="complete", reviewer="api.v1",
+                verdict="approve", promoted=promoted), "### M1 [medium] one\n### L1 [low] two"))
+        submit(["M2"])
+        self.book(fail=True)
+        submit(["M1"])
+        self.review("security")
+        self.book()
+        def snapshot():
+            return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.rootdir.rglob("*")
+                    if p.is_file()}
+        before = snapshot()
+        self.call("audit")
+        result = self.call("findings", "--task", self.task_id)
+        self.assertEqual(list(result["reports"]), [str(path.relative_to(self.rootdir)) + "#M1"])
+        self.assertEqual(snapshot(), before)
+
+    def test_publish(self):
+        import shutil
+        shutil.rmtree(self.base)
+        self.task_id = "000-plan"
+        self.base = Path(self.task_path()).parent
+        self.task(reviewers=self.roles, type="planner")
+        self.folder = self.base / "attempts/01/rounds/01"
+        self.write(self.rootdir / "job.md", self.start.replace("004-x", "000-plan")
+                   .replace("plan_imported: true", "plan_imported: false"))
+        self.report()
+        self.book()
+        for role in self.roles:
+            self.review(role["name"])
+        plan = support.document(dict(tasks=[dict(id="001-api")]))
+        task = support.document(dict(id="001-api", type="worker", reviewers=[]))
+        self.write(self.base / "output/plan.md", plan)
+        self.write(self.base / "output/tasks/001-api.md", task)
+        self.book(fail=True)
+        dest = self.rootdir / "tasks/001-api/task.md"
+        self.assertFalse(dest.exists())
+        self.write(dest, task)
+        (self.rootdir / "plan.md").unlink()
+        self.book()
+        self.assertEqual((self.rootdir / "plan.md").read_text(), plan)
+        self.assertEqual(dest.read_text(), task)
+        self.call("audit")
+        self.assertIn("001-api", self.book()[0])
+
+
 
 
 class Mixed(lifecycle_support.LifecycleCase):

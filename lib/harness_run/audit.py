@@ -373,8 +373,8 @@ class Audit:
                 if any(tokens.get(p) != token for p, token in job.get("prepared", {}).items()):
                     self.issue("job.md", "missing prepared launch")
             if evidence.optional(self.source("usage.json")) is not None and not self.errors:
-                key = os.path.basename(os.path.dirname(os.path.dirname(self.root.rstrip("/"))))
-                key += "/" + os.path.basename(self.root.rstrip("/"))
+                key = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(self.root))))
+                key += "/" + os.path.basename(os.path.abspath(self.root))
                 usage.reconcile(self, [i for task in rows for i in self.usage_inventory(task)], key)
         except (HarnessError, KeyError, TypeError, ValueError, AttributeError) as error:
             self.issue("usage.json", str(error))
