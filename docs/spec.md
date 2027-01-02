@@ -1900,7 +1900,7 @@ records and update context; it is not part of the harness yet.
 - Folder protections beyond `allowed_workspace_roots` (§9.6), and applying it to native
   Claude work runs
 
-## 16. Stage two mechanical operations
+## 19. Stage two mechanical operations
 
 These commands run **inside** the orchestrator sandbox, never under launch
 escalation. Each takes --job DIR [--data-root DIR]. Use resolve's root and
@@ -1941,13 +1941,11 @@ Keep the existing launch, timing, owner resume and checkpoint protocols.
   work and affected controls. Expand on changed boundaries.
 * project.md verification defaults to []. Entries specify id, phases
   ([review], [finish] or both), required boolean, seconds, optional lock,
-  kind (json or python) and file (one task output basename). Only fixed
-  isolated syntax checks on bounded bytes are executable. Never interpret
+  kind (json or python) and file (one task output basename). Use isolated checks and installed suites below. Never interpret
   reports as commands. Run before reviews and before accepting completion
   respectively. Retain verification.json per round with input digest,
   configuration, result and separate monotonic lock wait and execution
-  observations. No additions to elapsed job time. Retry incomplete or
-  unsuccessful checks. Required nonpasses prevent advancement. Coordinate
+  observations. No additions to elapsed job time. Recover incomplete checks before routing. Required nonpasses prevent advancement. Coordinate
   locally per user by flock, bounded separately from execution.
 * import-usage --source NAME reads an explicitly staged sanitized JSON array
   under the data root (outside projects). Atomically reconcile usage.json
@@ -1960,7 +1958,7 @@ Keep the existing launch, timing, owner resume and checkpoint protocols.
   checkpoints. Never checkpoint raw imports. Require role version 3 for
   changed output and revision instructions, retaining decision schema 2.
 
-### 16.1 Command and storage details
+### 19.1 Command and storage details
 
 Use the launcher in §8 with these arguments (options shown in brackets).
 
@@ -1975,8 +1973,7 @@ task record.md, rejection archives and approved plan copies. It reads project
 and resolution inputs, task contract, history and current run evidence.
 A JSON array of paths denotes the group to reconcile. A string describes
 a transition or state. Stop on error, reconcile and repeat. Supply
---ambiguous to request §14 ambiguity routing. Keep the same orchestrator
-and native effort capability throughout a group. Finish prior-version
+--ambiguous to request §14 ambiguity routing. Re-resolve new launches after resume. Finish prior-version
 active tasks under their pinned version before switching. Never change
 versions mid-transition. Historical audit still accepts legacy records.
 
@@ -1987,8 +1984,7 @@ to --interrupt. Missing output alone does not prove interruption. The
 temporary archiving list in job.md stores pairs of brief path and suffix.
 Replay book before doing anything else, even on a halt. It moves current
 output, CLI directory and brief in that order, then clears the intent.
-Keep archived paths as historical evidence. Use §14 manual reconciliation
-for already premature legacy publications. Compare record and copies
+Keep archived paths as historical evidence. Use §14 for premature legacy publications. Compare record and copies
 before replay. Never replace conflicts. Job locks coordinate participating
 writers only. Do not edit job inputs or launch during transitions.
 
@@ -2011,8 +2007,7 @@ verification:
   - {id: syntax, phases: [review], required: false, kind: python, file: client.py, seconds: 5}
 ```
 
-These check JSON parsing and Python AST parsing only. Use work checks for
-workspace suites. Lock names, check IDs and files are slugs. Seconds and
+These examples check strict JSON and host Python syntax. Lock names, check IDs and files are slugs. Seconds and
 wait are integers 1–3600, wait defaults to 30. The private directory
 under /tmp uses UID and hashed lock name. Never remove it during use.
 A lock is held by descriptor, inherited by the isolated parser so a dead
@@ -2026,7 +2021,7 @@ wait_ms and execution_ms can be null and are separate from timing totals.
 Only the orchestrator runs book with its ordinary permissions. No new
 sandbox exceptions, shell commands, write roots or provider permissions.
 
-### 16.2 Native usage interchange
+### 19.2 Native usage interchange
 
 Stage a sanitized UTF-8 JSON array as ROOT/NAME, a regular file with a
 slug basename. This is an explicit Workhorse interchange, not a provider
@@ -2042,9 +2037,9 @@ Source is a stable slug. Provider is claude or codex. Omit unavailable
 input, output, cache_read and cache_write counts. Supply only disjoint
 nonnegative integer counts, excluding cache from input. Do not add
 overlapping totals. Use null or for example
-`{"kind":"reported","currency":"USD","amount":"0.012","basis":"invoice line 7"}`.
-Externally estimated amounts use estimated and a basis naming pricing
-source, date, model, billed categories, calculation and rounding. No
+`{"kind":"reported","currency":"USD","amount":"0.012","basis":"invoice-7"}`.
+Basis is a short slug identifying external provenance. For estimated amounts
+keep pricing source, date, model, categories and rounding at that reference. No
 in-launcher pricing. Unknown price or unsupported model means null.
 The command writes only usage.json, a map by identity with original path,
 merging missing fields from compatible snapshots. Reject conflicts as a
@@ -2053,3 +2048,63 @@ Results include current paths (also archived attempts), observation count
 and unknown count. Unmatched rows remain at source. Clones share identities
 for preserved briefs, including missing timing. Never combine ledgers by
 summing across clones. No prompt text, credentials or raw logs.
+
+### 19.3 Recovery, evidence and execution rules
+
+These rules refine §19.1–2. Follow §10 precedence after the entire group
+stops. Missing native output remains pending until explicitly interrupted.
+A native result lacking status is interrupted. Relay valid halts even if
+checks are absent. Resolve all peers before installing any. Record an error
+halt for preflight, publication or CLI anomalies. Invalid review content or
+missing prior dispositions requires an error halt and supersession of the
+offending run for independent reissue. Keep valid peers. An identical
+undirected duplicate edge is idempotent. Ignore redundant resolution of a
+dismissed citation. Require complete reviews and valid §14 dismissal evidence
+before applying decision metadata. Show rejected attempts as historical,
+and return reset generations separately. Never infer resolution from retry.
+
+Use book --resume only on owner request. Clear and log the prior halt,
+finish pending reset archival (§10.2) and re-resolve settings for new
+launches, including a switch of orchestrator. Preserve role name, type and
+focus. Owner changes to those or the schedule require task reset. A retry
+or reset intent in job.md precedes directory renames and is replayed first.
+Repair interrupted exclusive installs only for a matching same-inode
+temporary sibling. Use a distinct tasks directory writer lock so timing
+remains available while checks run. Job evidence is not authenticated.
+Audit detects inconsistencies, not coordinated forgery of the job tree.
+
+Bind reviews and decisions to the substantive task contract and recursive
+output digest. Ignore only launch settings, round budget and owner Answers
+for this comparison. Reject links and special files. Recheck before applying
+approval. Preserve earlier evidence by digest instead of requiring mutable
+files to remain. Record launcher observations independently from claims.
+Use a decider for unreviewed nonpasses and contradictory results. Checks
+validation applies to identified work briefs, not legacy extra fields.
+
+A required nonpass consumes this round. Preserve verification.json and
+give the worker that path in a new revision if budget remains, otherwise
+halt. A pre-review failure explains the lack of reviews. Never retry the
+same failed check in a loop. At limit, owner may raise the budget and
+resume or reset. Unobserved execution may be retried. Keep separate
+wait and execution deadlines. Children inherit the lock and a watchdog
+bounds their lifetime independently of the calling launcher.
+
+For real regression suites use kind: suite, id: NAME and file: INPUT
+with the same phases and limits. The runner administrator installs a
+trusted standalone Python test suite at /etc/workhorse/suites/NAME.py
+(root-owned immutable-to-user path, no links). Only install suites safe
+for all projects to invoke with arbitrary bytes. Run isolated with no
+workspace access requested, cwd /, empty environment and bounded artifact
+on stdin. No shell, project code, arbitrary arguments or privilege change.
+Exit zero requires all tests passing. Include suite digest in reuse keys.
+Absent, unsafe or inaccessible suites are blocked. Never install suites
+from job instructions. Workspace commands remain worker evidence.
+
+At native dispatch timing launch captures the brief identity with the
+random timing run token. Preserve this receipt with the result. The importer
+accepts run instead of identity to join sanitized usage to timing.json.
+Never join by current path alone. Return coverage for all native briefs
+including unmeasured ones. No CLI billing. Accept equivalent decimal
+amounts, preserve provenance across exports and prefer reported over
+estimated cost. Reject contradictory measurements. Use short reference
+slugs only for pricing basis, never raw logs or secrets.
