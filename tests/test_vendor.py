@@ -438,7 +438,8 @@ verification:
         self.assertEqual(parse_document(path.read_bytes())["model"], "opus")
         (path.parent / "work.md").write_text(support.document(dict(status="complete", checks=[])))
         result = subprocess.run(cmd, capture_output=True)
-        self.assertIn(b"outstanding", result.stderr)
+        self.assertIn(b"revise", result.stdout)
+        self.assertIn(b"outstanding", result.stdout)
         history = path.parent / "verification.json"
         self.assertEqual(json.loads(history.read_text())[0]["outcome"], "blocked")
         hook = self.remote / "hooks/pre-receive"
