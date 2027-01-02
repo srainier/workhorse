@@ -6,6 +6,7 @@ rounds: 2
 carried_findings:                # open high/critical findings, plus medium/low from the final round
   - tasks/001-example/attempts/01/rounds/02/reviews/security.md#H1
 runs:                            # every run of the task, superseded ones included, in start order
+  # Generated entries also include identity, succeeded output sha256 and work checks.
   - brief: tasks/001-example/attempts/01/rounds/01/work.brief.md
     kind: work
     provider: claude

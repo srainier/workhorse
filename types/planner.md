@@ -1,5 +1,5 @@
 ---
-review_rules_version: 2
+review_rules_version: 3
 name: planner
 description: Turns a job's request into a frozen plan, a DAG of self-contained tasks. The work type for every job's 000-plan task.
 model: sonnet
@@ -79,3 +79,12 @@ removing missing, circular, forward and needless edges. Compare producer and
 consumer paths, names, units, field types, schemas, interfaces, ownership and behavior. Check that
 overlapping edits preserve earlier guarantees. Give each task concrete checks,
 expected results and a way for consumers to verify prerequisites.
+
+## Check evidence
+
+Always include checks per spec §19, including on halt. Use [] only if no
+check applies. Record each command once, its actual revision (including
+dirty and multi-workspace inputs), outcome and sanitized evidence. Report
+failures as failed even if other checks could not run. Do not assert
+independent closure, promote or link reports. Read the previous reviews
+and rulings supplied in the brief and answer tracked findings.

@@ -74,7 +74,7 @@ def _brief_parts(data_root, brief_path, given_root):
     if parts[10] != "reviews" or not parts[11].endswith(".brief.md"):
         raise _refuse(expected)
     reviewer = parts[11][:-9]
-    if not locations.SLUG.fullmatch(reviewer) or "." in reviewer:
+    if not locations.reviewer_name(reviewer):
         raise _refuse(expected)
     return parts, "review", reviewer, reviewer
 

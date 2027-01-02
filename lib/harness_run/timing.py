@@ -58,6 +58,10 @@ def validate(event, seq, job):
         require(integer(event.get("awake")))
         if kind == "launch":
             extra.add("run")
+            if "identity" in event:
+                require(event.get("source") == "native" and isinstance(event["identity"], str)
+                        and TOKEN.fullmatch(event["identity"]))
+                extra.add("identity")
         if kind == "complete":
             extra.add("bounds")
             bounds = event.get("bounds")
@@ -246,6 +250,16 @@ def observe(fd, args, job):
                  tick=tick, wall=wall, source=args.source or "runner", version=2)
     if args.event == "launch":
         event.update(brief=args.brief, run=secrets.token_hex(16))
+        validate(event, event["seq"], key)
+        if args.source == "native":
+            from .files import MissingFile
+            try:
+                brief = job.job_source(*args.brief.split("/")).read_frontmatter()
+            except MissingFile:
+                brief = {}
+            if "identity" in brief:
+                require(brief.get("launch") == "native" and brief.get("job") == job.job_id)
+                event["identity"] = brief["identity"]
     elif args.run is not None:
         event["run"] = args.run
         if args.event == "complete":

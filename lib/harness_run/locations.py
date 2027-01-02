@@ -16,6 +16,10 @@ TASK_ID = re.compile(r"[0-9]{3}-[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 SLUG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
 TWO_DIGITS = re.compile(r"[0-9]{2}")
 
+def reviewer_name(name):
+    return (isinstance(name, str) and SLUG.fullmatch(name) and not name.endswith(".brief")
+            and ".superseded-" not in name and ".incomplete-" not in name)
+
 
 def data_root(flag=None, environ=None):
     """--data-root, else $HARNESS_HOME, else ~/.harness. Returned absolute."""

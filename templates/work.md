@@ -1,5 +1,7 @@
 ---
 status: complete                 # complete | halt
+checks: []                       # optional workspace slug scopes each command
+#  - {workspace: api, command: "make test", revision: "api dirty abc123 + patch digest", outcome: failed, evidence: work.md}
 halt_reason: null                # plan-flaw | blocked | needs-human
 workspace_changes:               # precise enough to undo
   - workspace: api

@@ -490,7 +490,7 @@ no planning history.
 On upgrade, check the actual type files selected by `resolve` against
 [the review rules](docs/spec.md#rules-after-each-round), including project overrides.
 In vendored projects move model-only overrides to `role_models` in project.md.
-After reconciling each override with §14, set integer `review_rules_version: 2`
+After reconciling each override with §14, set integer `review_rules_version: 3`
 in its frontmatter. Resolve rejects stale or missing declarations. Keep existing
 job records intact.
 
@@ -679,7 +679,7 @@ so commit changes to the harness before starting jobs that should use them.
 
 ## Plan checks and runner timing
 
-Review version 2 overrides against §14 again on upgrade, including the
+Review version 3 overrides against §14 again on upgrade, including the
 [planning exercise](docs/planning-acceptance.md) and individual limit rulings.
 The orchestrator supplies planning checks even to custom roles. A version
 declaration cannot establish that a role follows its instructions.
@@ -696,5 +696,63 @@ native runs (up to 60 seconds). Longer native runs, suspected suspend and
 unexplained gaps stay unknown. Unmeasured intervals have null durations
 and a separate count. Aggregate includes overlapping reviews. Waiting
 and paused time require explicit matched observations. See spec §13.
-Keep legacy records. Upgrade overrides to version 2 after reconciling
+Keep legacy records. Upgrade overrides to version 3 after reconciling
 their instructions, including structured rulings and cited counterevidence.
+
+### Stage 2 operations
+
+Use [spec §19](docs/spec.md#19-stage-two-mechanical-operations) for the
+book, findings and import-usage commands, project verification examples
+and replay rules. Upgrade project and user overrides from role version 2
+to 3 by incorporating checks, independent reissue and citation rules from
+the corresponding built-in types. Retain version 2 decision and timing
+formats. Finish active old tasks before upgrading. No historical backfill.
+
+#### Recovery and installed suites
+
+Use `book --resume` after the owner requests resume. A required check failure
+leads to another work round, or a blocked halt at the limit. A malformed
+review is archived for reissue. Change launch preferences while halted.
+Changing the roster, focus or verification schedule requires an owner reset.
+Keep original outputs intact for audit.
+
+A project can schedule a test suite that the runner administrator has
+installed for use with untrusted artifact bytes. Example project setting:
+
+```yaml
+verification:
+  - {id: api-contract, kind: suite, file: api.json, phases: [review], required: true, lock: contract, wait: 60, seconds: 120}
+```
+
+The administrator supplies a root-owned, non-user-writable
+`/etc/workhorse/suites/api-contract.py` with similarly protected directories.
+This example uses only the Python standard library.
+
+```python
+import json
+import sys
+import unittest
+
+payload = json.load(sys.stdin)
+
+class Contract(unittest.TestCase):
+    def test_unit(self):
+        self.assertEqual(payload["unit"], "ms")
+
+    def test_latency(self):
+        self.assertGreaterEqual(payload["latency"], 0)
+
+unittest.main()
+```
+
+Only install trusted, noninteractive suites that accept bounded stdin,
+need no workspace access, leave no background processes and exit nonzero
+on failure. The suite runs as the calling user in the existing sandbox.
+It gets an empty environment, no shell and no new permissions. Denied
+access produces a blocked observation. The launcher never installs tests.
+
+For native usage, capture the run token returned by `timing launch` at
+dispatch. In the sanitized export use `"run": "<token>"` instead of
+`identity` to join that observation, retaining the original brief path.
+See [the interchange](docs/spec.md#192-native-usage-interchange) for
+fields and unknown coverage. Never reconstruct the token from a reused path.

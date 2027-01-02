@@ -193,6 +193,8 @@ def build_parser():
         save.add_argument("--push", action="store_true", help="authorize push to origin")
         save.set_defaults(handler=checkpoint.save)
     from . import audit, routing
+    from . import book
+    book.register(commands)
     route = commands.add_parser("review-route", help="apply the review decision table")
     route.add_argument("--round", required=True, type=int)
     route.add_argument("--max-rounds", required=True, type=int)

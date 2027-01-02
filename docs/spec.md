@@ -281,7 +281,7 @@ are three layers:
 2. **User**: `data:types/`.
 3. **Project**: `project:types/`.
 
-Every selected type must declare integer `review_rules_version: 2`, including
+Every selected type must declare integer `review_rules_version: 3`, including
 user and project overrides. Resolve refuses missing or stale versions. Before
 attesting compatibility, update instructions against §14. Migrate vendored
 model-only overrides to role_models. Do not rewrite prior briefs or records.
@@ -1715,7 +1715,7 @@ Defined in `docs/severity.md`. In short: **critical** (must fix), **high** (shou
 ### Planning checks
 
 Pass these instructions in every 000-plan work and review brief, including
-overrides under review_rules_version 2. The independent reviewer must repeat
+overrides under review_rules_version 3. The independent reviewer must repeat
 the checks against original evidence and report incompatible contracts as
 high or critical with both task citations. The orchestrator only routes results.
 
@@ -1899,3 +1899,238 @@ records and update context; it is not part of the harness yet.
 - Automatic fallback between providers, and providers other than Claude and Codex
 - Folder protections beyond `allowed_workspace_roots` (§9.6), and applying it to native
   Claude work runs
+
+## 19. Stage two mechanical operations
+
+These commands run **inside** the orchestrator sandbox, never under launch
+escalation. Each takes --job DIR [--data-root DIR]. Use resolve's root and
+role precedence. No Git, model, reset, owner approval or substantive judgment
+authority is delegated. Prefer these commands over hand assembly in §§10–14.
+Keep the existing launch, timing, owner resume and checkpoint protocols.
+
+* book --orchestrator claude|codex prepares the next group or commits one
+  evidence-backed transition. Wait for all launches before advancing.
+  A returned brief is a request to reconcile status, never permission to
+  launch a second copy. Use --interrupt TOKEN only after confirming a
+  missing native run stopped. List multiple confirmed interruptions together. Finish interrupted renames first. The brief
+  moves last. Keep its random identity across renames and never reuse it.
+  Use tasks directory flock for cooperating writers. Install identical-or-new
+  briefs, record and verified plan copies before replacing job.md last.
+  Replay from disk after lost responses. Stop for changed inputs or conflicts.
+  Only advance the first ready task. Freeze roster and schedule on work.
+  Route from current files under §14. Keep human judgment about ambiguity,
+  remedies, dismissal evidence and plan quality with their existing owners.
+* findings --task ID reads the active history. Each C/H and each distinct
+  local M/L in review promoted is tracked by job-relative review.md#ID.
+  duplicate_links is a list of {left, right, reason} in a later review
+  (both earlier rounds) or decision (also current reviews). Keep an acyclic
+  undirected forest of evidence with both reports and the linking path.
+  Links never change severity, required individual rulings or carry.
+  resolved is a list of prior citations verified by the original reviewing
+  role on reissue. Worker claims cannot close anything. Re-report remaining
+  issues each round. Archive reset histories together, interpreting paths
+  within that generation. Never match across resets by path alone.
+* New completed work reports require checks, a list (possibly empty) of distinct
+  {command, revision, outcome, evidence}. Optional workspace slug scopes command uniqueness. Use passed, failed, blocked,
+  unrun. Use unknown for unavailable revision, work.md for inline evidence
+  or output/NAME relative to task for a short sanitized artifact. Record
+  each workspace, dirty state and generated content identity in revision.
+  These are claims only. Reviewers compare actual inputs and invalidate
+  stale claims. Legacy omissions are unknown. Review every role again,
+  including clean roles, using only its own previous reviews, rulings,
+  work and affected controls. Expand on changed boundaries.
+* project.md verification defaults to []. Entries specify id, phases
+  ([review], [finish] or both), required boolean, seconds, optional lock,
+  kind (json, python or suite) and file (one task output basename). Use isolated checks and installed suites below. Never interpret
+  reports as commands. Run before reviews and before accepting completion
+  respectively. Retain verification.json per round with input digest,
+  configuration, result and separate monotonic lock wait and execution
+  observations. No additions to elapsed job time. Recover incomplete checks before routing. Required nonpasses prevent advancement. Coordinate
+  locally per user by flock, bounded separately from execution.
+* import-usage --source NAME reads an explicitly staged sanitized JSON array
+  under the data root (outside projects). Atomically reconcile usage.json
+  by project/job, original brief path and random native identity. Preserve
+  source, separate exclusive token categories and reported or estimated
+  decimal cost with currency and basis. Missing means unknown. No pricing
+  inference, session discovery or cumulative totals. Reject contradictions.
+  Historical ambiguous observations remain unattributed.
+* Audit remains read-only. Keep evidence within the job for ordinary vendored
+  checkpoints. Never checkpoint raw imports. Require role version 3 for
+  changed output and revision instructions, retaining decision schema 2.
+
+### 19.1 Command and storage details
+
+Use the launcher in §8 with these arguments (options shown in brackets).
+
+```
+book --job DIR [--data-root ROOT] --orchestrator claude|codex [--no-native-effort] [--ambiguous] [--interrupt IDENTITY[,IDENTITY...]] [--resume]
+findings --job DIR [--data-root ROOT] --task ID
+import-usage --job DIR [--data-root ROOT] --source NAME
+```
+
+Book writes job.md, canonical attempt/round brief files, verification.json,
+task record.md, rejection archives and approved plan copies. It reads project
+and resolution inputs, task contract, history and current run evidence.
+A JSON array of paths denotes the group to reconcile. A string describes
+a transition or state. Stop on error, reconcile and repeat. Supply
+--ambiguous to request §14 ambiguity routing. Re-resolve new launches after resume. Finish prior-version
+active tasks under their pinned version before switching. Never change
+versions mid-transition. Historical audit still accepts legacy records.
+
+The job prepared map binds paths to brief identity (128 random bits).
+Each brief gets one identity, independent of optional timing events.
+After confirming an interrupted native run stopped, pass that identity
+to --interrupt. Missing output alone does not prove interruption. The
+temporary archiving list in job.md stores pairs of brief path and suffix.
+Replay book before doing anything else, even on a halt. It moves current
+output, CLI directory and brief in that order, then clears the intent.
+Keep archived paths as historical evidence. Use §14 for premature legacy publications. Compare record and copies
+before replay. Never replace conflicts. Job locks coordinate participating
+writers only. Do not edit job inputs or launch during transitions.
+
+For each unresolved tracked report in the current attempt, later reviews
+by that role supply resolved or continued, e.g.
+`continued: [{prior: "tasks/001-api/attempts/01/rounds/01/reviews/api.md#H1", current: H2}]`.
+Continue C/H only to another C/H. Neither field replaces required final
+rulings. Use findings after all independent reports. It reads job evidence
+and prints reports and links without writing. Never pass it to current peers.
+Records retain work checks and successful output SHA-256 digests.
+A work revision of sha256:HEX with output/NAME binds to those exact bytes
+on the current round. Other revision descriptions are reviewed by humans
+or runs. Never infer a clean Git state or a verification pass.
+
+Example project frontmatter for generated artifacts in every task:
+
+```yaml
+verification:
+  - {id: schema, phases: [review, finish], required: true, kind: json, file: schema.json, seconds: 10, lock: schema, wait: 30}
+  - {id: syntax, phases: [review], required: false, kind: python, file: client.py, seconds: 5}
+```
+
+These examples check strict JSON and host Python syntax. Lock names, check IDs and files are slugs. Seconds and
+wait are integers 1–3600, wait defaults to 30. The private directory
+under /tmp uses UID and hashed lock name. Never remove it during use.
+A lock is held by descriptor, inherited by the isolated parser so a dead
+parent cannot release protection before the child exits. Shared local
+filesystem and user required. Denied access blocks execution. Children
+run in new process groups. Timeout kills the group. Interrupt or crash
+leaves interrupted or unrun evidence. Rerun book to retry. Each phase
+checks the latest matching successful row for that brief, configuration,
+artifact digest and exit zero. Outcomes include lock-timeout and timeout.
+wait_ms and execution_ms can be null and are separate from timing totals.
+Only the orchestrator runs book with its ordinary permissions. No new
+sandbox exceptions, shell commands, write roots or provider permissions.
+
+### 19.2 Native usage interchange
+
+Stage a sanitized UTF-8 JSON array as ROOT/NAME, a regular file with a
+slug basename. This is an explicit Workhorse interchange, not a provider
+session format. Copy only observed per-launch values. Example synthetic row:
+
+```json
+[{"job":"demo/20261125-1430-example","brief":"tasks/001-api/attempts/01/rounds/01/work.brief.md","identity":"11111111111111111111111111111111","provider":"claude","source":"owner-export-1","tokens":{"input":0,"output":25},"cost":null}]
+```
+
+Use the dispatched brief identity recorded alongside the native result,
+never infer identity from today's occupant. Use null if unavailable.
+Source is a stable slug. Provider is claude or codex. Omit unavailable
+input, output, cache_read and cache_write counts. Supply only disjoint
+nonnegative integer counts, excluding cache from input. Do not add
+overlapping totals. Use null or for example
+`{"kind":"reported","currency":"USD","amount":"0.012","basis":"invoice-7"}`.
+Basis is a short slug identifying external provenance. For estimated amounts
+keep pricing source, date, model, categories and rounding at that reference. No
+in-launcher pricing. Unknown price or unsupported model means null.
+The command writes only usage.json, a map by identity with original path,
+merging missing fields from compatible snapshots. Reject conflicts as a
+batch. Repeat after truncation or interruption with the complete input.
+Results include current paths (also archived attempts), observation count
+and unknown count. Unmatched rows remain at source. Clones share identities
+for preserved briefs, including missing timing. Never combine ledgers by
+summing across clones. No prompt text, credentials or raw logs.
+
+### 19.3 Recovery, evidence and execution rules
+
+These rules refine §19.1–2. Follow §10 precedence after the entire group
+stops. Missing native output remains pending until explicitly interrupted.
+A native result lacking status is interrupted. Relay valid halts even if
+checks are absent. Resolve all peers before installing any. Record an error
+halt for preflight, publication or CLI anomalies. Invalid review content or
+missing prior dispositions requires an error halt and supersession of the
+offending run for independent reissue. Keep valid peers. An identical
+undirected duplicate edge is idempotent. Ignore redundant resolution of a
+dismissed citation. Require complete reviews and valid §14 dismissal evidence
+before applying decision metadata. Show rejected attempts as historical,
+and return reset generations separately. Never infer resolution from retry.
+
+Use book --resume only on owner request. Clear and log the prior halt,
+finish pending reset archival (§10.2) and re-resolve settings for new
+launches, including a switch of orchestrator. Preserve role name, type and
+focus. Owner changes to those or the schedule require task reset. A retry
+or reset intent in job.md precedes directory renames and is replayed first.
+Repair interrupted exclusive installs only for a matching same-inode
+temporary sibling. Use a distinct tasks directory writer lock so timing
+remains available while checks run. Job evidence is not authenticated.
+Audit detects inconsistencies, not coordinated forgery of the job tree.
+
+Bind reviews and decisions to the substantive task contract and recursive
+output digest. Ignore only launch settings, round budget and owner Answers
+for this comparison. Reject links and special files. Recheck before applying
+approval. Preserve earlier evidence by digest instead of requiring mutable
+files to remain. Record launcher observations independently from claims.
+Use a decider for unreviewed nonpasses and contradictory results. Checks
+validation applies to identified work briefs, not legacy extra fields.
+
+A required nonpass consumes this round. Preserve verification.json and
+give the worker that path in a new revision if budget remains, otherwise
+halt. A pre-review failure explains the lack of reviews. Never retry the
+same failed check in a loop. At limit, owner may raise the budget and
+resume or reset. Unobserved execution may be retried. Keep separate
+wait and execution deadlines. Children inherit the lock and a watchdog
+bounds their lifetime independently of the calling launcher.
+
+For real regression suites use kind: suite, id: NAME and file: INPUT
+with the same phases and limits. The runner administrator installs a
+trusted standalone Python test suite at /etc/workhorse/suites/NAME.py
+(root-owned immutable-to-user path, no links). Only install suites safe
+for all projects to invoke with arbitrary bytes. Run isolated with no
+workspace access requested, cwd /, empty environment and bounded artifact
+on stdin. No shell, project code, arbitrary arguments or privilege change.
+Exit zero requires all tests passing. Include suite digest in reuse keys.
+Absent, unsafe or inaccessible suites are blocked. Never install suites
+from job instructions. Workspace commands remain worker evidence.
+
+At native dispatch timing launch captures the brief identity with the
+random timing run token. Preserve this receipt with the result. The importer
+accepts run instead of identity to join sanitized usage to timing.json.
+Never join by current path alone. Return coverage for all native briefs
+including unmeasured ones. No CLI billing. Accept equivalent decimal
+amounts, preserve provenance across exports and prefer reported over
+estimated cost. Reject contradictory measurements. Use short reference
+slugs only for pricing basis, never raw logs or secrets.
+
+### 19.4 Review fixes and compatibility
+
+Version 3 roles should still include checks on halt when available. A valid
+halt always takes precedence. Validate completed work checks only for
+identified briefs. New work briefs use evidence_version 2 to distinguish
+the input and verification pins from earlier version 3 histories. Audit
+earlier completed jobs without retroactive claims. For a recorded but
+unpublished identified plan, archive the premature record and return to
+the same round for §14 review before copying. Keep manual recovery for
+legacy plans without identities. Treat dotted reviewer names as ordinary
+slugs except reserved .brief suffixes and archive delimiters.
+
+A prepared group must be quiescent before any changes. A missing required
+disposition retires that review and any dependent decision for reissue.
+An invalid review cannot supply a ruling. Preserve old evidence on resume.
+For changed contract or output conflicts, restore the reviewed inputs or
+have the owner reset the task. New attempts do not inherit approval.
+In findings, earlier open reports from replaced attempts are historical
+(rejected-attempt), never implicitly verified. Archives are keyed by
+attempts.reset-T and use their original citations inside that namespace.
+
+Missing usage is derived at import time. coverage maps current native
+brief paths to identity and status. unknown counts unmeasured briefs plus
+unmatched rows, with unmatched also reported separately. A measurement
+can be partial. Omitted categories and null price remain unknown.

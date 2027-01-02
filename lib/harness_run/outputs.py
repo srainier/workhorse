@@ -11,7 +11,7 @@ DECISIONS = ("revise", "proceed", "reject", "halt")
 _FENCE_OPEN = re.compile(r"(`{3,}|~{3,})[A-Za-z0-9_+.-]*[ \t]*")
 
 
-def check_output(data, kind):
+def check_output(data, kind, identified=False):
     """(True, summary) if `data`, an output file's bytes, is a valid output of a `kind`
     run (work, review, decide); else (False, reason). Malformation beyond these fields
     (counts and so on) is not checked: it is the decider's case (spec section 14)."""
@@ -30,6 +30,12 @@ def check_output(data, kind):
             return False, "status: halt needs halt_reason %s, not %s" % (
                 " | ".join(HALT_REASONS), show(reason))
         return True, "status: halt (%s)" % reason
+    if kind == "work" and identified:
+        from .evidence import checks, HarnessError
+        try:
+            checks(fields)
+        except HarnessError as error:
+            return False, str(error)
     if kind == "review":
         verdict = fields.get("verdict")
         if verdict not in VERDICTS:

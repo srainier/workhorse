@@ -414,3 +414,43 @@ class CheckpointTest(support.RootCase):
         path = self.job_path.relative_to(self.repo) / "request.md"
         self.assertEqual(self.git("show", "HEAD:" + str(path)), b"start")
         self.assertFalse(vendor.git(self.remote, "branch", "--list", "job-demo"))
+
+    def test_book_checkpoint(self):
+        import json
+        shutil.copytree(Path(support.REPO) / "types", self.repo / "workhorse/types")
+        project = self.project / "project.md"
+        project.write_text(project.read_text().replace("verification: []", "").replace("role_models: {}", """role_models: {worker: opus}
+verification:
+  - {id: api, kind: json, file: api.json, required: true, phases: [review], seconds: 3}"""))
+        self.git("add", "workhorse/types", "harness/projects/demo/project.md")
+        self.git("commit", "-qm", "configure")
+        task = self.job_path / "tasks/001-api"
+        task.mkdir(parents=True)
+        (task / "task.md").write_text(support.document(dict(id="001-api", type="worker",
+                                                          reviewers=[], workspaces=["repo"])))
+        state = dict(id=self.job_path.name, project="demo", status="running", branch="job-demo",
+                     current_task=None, plan_imported=True, tasks=[dict(id="001-api", status="pending")])
+        (self.job_path / "job.md").write_text(support.document(state))
+        (self.job_path / "plan.md").write_text(support.document(dict(tasks=state["tasks"])))
+        cmd = [self.cmd[0], "book", "--job", self.job_path, "--orchestrator", "claude",
+               "--data-root", self.repo / "harness"]
+        path = self.job_path / json.loads(subprocess.check_output(cmd))[0]
+        self.assertEqual(parse_document(path.read_bytes())["model"], "opus")
+        (path.parent / "work.md").write_text(support.document(dict(status="complete", checks=[])))
+        result = subprocess.run(cmd, capture_output=True)
+        self.assertIn(b"revise", result.stdout)
+        self.assertIn(b"outstanding", result.stdout)
+        history = path.parent / "verification.json"
+        self.assertEqual(json.loads(history.read_text())[0]["outcome"], "blocked")
+        hook = self.remote / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.save("push failed")
+        hook.unlink()
+        (self.repo / "unfinished").touch()
+        self.save("outside checkpoint")
+        clone = Path(self.tmp) / "restore"
+        self.git("clone", "-qb", "job-demo", self.remote, clone)
+        for item in (history, path, self.job_path / "job.md"):
+            self.assertEqual(item.read_bytes(), (clone / item.relative_to(self.repo)).read_bytes())
+        self.assertFalse((clone / "unfinished").exists())

@@ -1,5 +1,5 @@
 ---
-review_rules_version: 2
+review_rules_version: 3
 name: decider
 description: Makes judgment calls the orchestrator's rules leave open, such as whether high findings justify another round, or whether to reject or carry forward at the round limit.
 model: sonnet
@@ -49,3 +49,8 @@ Write rulings as frontmatter maps with finding, action and reason per
 templates/decision.md. Include recurrence in frontmatter from round two.
 For each dismissal verify and cite counterevidence as path:line. A deferral
 or budget constraint never refutes a finding. Halt if proof is uncertain.
+
+Inspect the work checks and scheduled evidence, especially failures,
+blocked checks and revision changes. After all reviews, duplicate_links
+may associate tracked reports with a reason. Preserve both citations and
+rule on each critical and high separately. Never count a link as dismissal.

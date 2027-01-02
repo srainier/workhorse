@@ -1,5 +1,5 @@
 ---
-review_rules_version: 2
+review_rules_version: 3
 name: reviewer
 description: General-purpose review run. Reviews a task's work against its goal and a given focus, and writes calibrated findings.
 model: sonnet
@@ -51,3 +51,16 @@ response without writing anything. If another revision cannot repair a critical 
 `non_repairable` and explain why under its heading. Omission means all are repairable.
 Count findings per severity in the frontmatter, and make
 the counts match the body.
+
+## Reissue and evidence
+
+Review independently. Never read current peer reports or a combined
+inventory. On revision read your own previous reviews and the supplied
+rulings, compare changed artifacts to the contract, check verification
+evidence against the actual revision and revisit previously clean controls.
+Expand beyond the diff for changes to interfaces, ownership, units, schemas,
+security, dependencies, shared controls, configuration or unexpected behavior.
+For each prior open tracked finding this attempt, list its full citation in
+resolved only after independent verification, or re-report and cite it in
+continued (spec §19). Explain promotions and links. Link only earlier
+rounds, preserving both citations and every individual obligation.

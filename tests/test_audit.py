@@ -78,6 +78,10 @@ runs:
         self.assertEqual(result.returncode, code, result.stderr + result.stdout)
         return result.stdout
 
+    def test_legacy_work_checks(self):
+        self.put(ROUND + "/work.md", 'status: complete\nchecks: "make test passed"')
+        self.audit(0)
+
     def test_combined(self):
         self.put("job.md", self.job + """
   - id: 001-missing
