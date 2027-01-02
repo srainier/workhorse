@@ -190,6 +190,8 @@ def build_parser():
         save = commands.add_parser("checkpoint", help="save a vendored job on its recorded branch")
         save.add_argument("--job", required=True)
         save.add_argument("--branch", required=True)
+        save.add_argument("--include-job", action="append", default=[], metavar="PATH",
+                          help="also save another job on this project branch (repeatable)")
         save.add_argument("--push", action="store_true", help="authorize push to origin")
         save.set_defaults(handler=checkpoint.save)
     from . import audit, routing

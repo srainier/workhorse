@@ -513,7 +513,8 @@ verification:
         old = config.read_text()
         config.write_text(old.replace("vendored: true", "vendored: true\nowner_approval: " + request))
         call("project", "--apply", assign)
-        config.write_text(old)
+        config.write_text(old.replace("vendored: true", "vendored: true\nowner_approvals: [" + request + "]"))
+        self.git("commit", "-qm", "retain approval", "--", "harness/config.md")
         hook = self.remote / "hooks/pre-receive"
         hook.write_text("#!/bin/sh\nexit 1\n")
         hook.chmod(0o755)

@@ -37,8 +37,9 @@ def inspect(repo, paths):
     changed = set()
     # A killed writer can leave an untracked partial snapshot. Use exact
     # job paths in this case so Git never sweeps it into a directory add.
+    roots = [p for p in paths if Path(p).parent == Path(paths[0]).parent]
     scratch = re.compile(
-        re.escape(paths[0]) + r"/(?:[.](?:(?:timing|usage)[.]json|(?:job|plan)[.]md)|"
+        "(?:" + "|".join(map(re.escape, roots)) + ")" + r"/(?:[.](?:(?:timing|usage)[.]json|(?:job|plan)[.]md)|"
         r"tasks/[^/]+/(?:[.](?:record|task)[.]md|attempts/[0-9]{2}/rounds/[0-9]{2}/"
         r"(?:[.]verification[.]json|[.](?:work|decision)[.]brief[.]md|"
         r"reviews/[.][^/]+[.]brief[.]md)))[.]tmp-[0-9a-f]{12}")
@@ -50,7 +51,7 @@ def inspect(repo, paths):
             continue
         for path in paths:
             if entry[3:] == path or entry[3:].startswith(path + "/"):
-                if narrow and path == paths[0]:
+                if narrow and path in roots:
                     if not (entry.startswith("?? ") and scratch.fullmatch(entry[3:])):
                         changed.add(entry[3:])
                 else:
@@ -132,6 +133,16 @@ def save(args, out):
     paths = [str(p.relative_to(repo)) for p in
              (Path(job.path), project_dir / "context", project_dir / "handoff.md",
               project_dir / "obligations.md", project_dir / "decisions.md")]
+    selected_jobs = {job.job_id}
+    for directory in args.include_job:
+        other = locations.locate_job(data, directory)
+        state = other.job_source("job.md").read_frontmatter()
+        if (other.project != job.project or other.job_id in selected_jobs
+                or state.get("branch") != branch or state.get("project") != job.project
+                or state.get("id") != other.job_id):
+            raise HarnessError("include-job must name another job in the same project and branch")
+        selected_jobs.add(other.job_id)
+        paths.append(str(Path(other.path).relative_to(repo)))
     warning = repo / git(repo, "rev-parse", "--git-path", "workhorse-review-required")
     if warning.exists():
         raise HarnessError("review the unexpected checkpoint commit listed in %s before "
@@ -140,14 +151,20 @@ def save(args, out):
     from .project import register
     with register(job) as ledger:
         ledger.validate_sources()
-        ledger.check_records()
-        for name in {e["job"] for e in ledger.events} - {job.job_id}:
+        history = paths[3:5] + [str((project_dir / page).relative_to(repo))
+                                for page in ledger.pages]
+        paths.extend(history[2:])
+        if not ledger.raw and git(repo, "ls-tree", "--name-only", "HEAD", "--", *history):
+            raise HarnessError("refusing to delete committed project registers")
+        cited = {e["job"] for e in ledger.events if e["result"] in ("owner", "delegate")
+                 and e["proposal"]["action"] in ("defer", "amend", "close")}
+        for name in cited - selected_jobs:
             relative = str((project_dir / "jobs" / name).relative_to(repo))
             if (not git(repo, "ls-files", "--", relative) or
                     git(repo, "status", "--porcelain", "--untracked-files=all", "--", relative)):
-                raise HarnessError("checkpoint referenced job first: " + name)
+                raise HarnessError("checkpoint referenced job first or pass --include-job " + relative)
         if ledger.raw and git(repo, "ls-files", "--others", "--ignored", "--exclude-standard",
-                              "--", *paths[-2:]):
+                              "--", *history):
             raise HarnessError("ignored project history")
         selected, _ = inspect(repo, paths)
         if selected:
