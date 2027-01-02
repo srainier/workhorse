@@ -281,7 +281,7 @@ are three layers:
 2. **User**: `data:types/`.
 3. **Project**: `project:types/`.
 
-Every selected type must declare integer `review_rules_version: 2`, including
+Every selected type must declare integer `review_rules_version: 3`, including
 user and project overrides. Resolve refuses missing or stale versions. Before
 attesting compatibility, update instructions against §14. Migrate vendored
 model-only overrides to role_models. Do not rewrite prior briefs or records.
@@ -1715,7 +1715,7 @@ Defined in `docs/severity.md`. In short: **critical** (must fix), **high** (shou
 ### Planning checks
 
 Pass these instructions in every 000-plan work and review brief, including
-overrides under review_rules_version 2. The independent reviewer must repeat
+overrides under review_rules_version 3. The independent reviewer must repeat
 the checks against original evidence and report incompatible contracts as
 high or critical with both task citations. The orchestrator only routes results.
 
@@ -1899,3 +1899,63 @@ records and update context; it is not part of the harness yet.
 - Automatic fallback between providers, and providers other than Claude and Codex
 - Folder protections beyond `allowed_workspace_roots` (§9.6), and applying it to native
   Claude work runs
+
+## 16. Stage two mechanical operations
+
+These commands run **inside** the orchestrator sandbox, never under launch
+escalation. Each takes --job DIR [--data-root DIR]. Use resolve's root and
+role precedence. No Git, model, reset, owner approval or substantive judgment
+authority is delegated. Prefer these commands over hand assembly in §§10–14.
+Keep the existing launch, timing, owner resume and checkpoint protocols.
+
+* book --orchestrator claude|codex prepares the next group or commits one
+  evidence-backed transition. Wait for all launches before advancing.
+  A returned brief is a request to reconcile status, never permission to
+  launch a second copy. Use --interrupt TOKEN only after confirming a
+  missing native run stopped. Finish interrupted renames first. The brief
+  moves last. Keep its random identity across renames and never reuse it.
+  Use job directory flock for cooperating writers. Install identical-or-new
+  briefs, record and verified plan copies before replacing job.md last.
+  Replay from disk after lost responses. Stop for changed inputs or conflicts.
+  Only advance the first ready task. Freeze roster and schedule on work.
+  Route from current files under §14. Keep human judgment about ambiguity,
+  remedies, dismissal evidence and plan quality with their existing owners.
+* findings --task ID reads the active history. Each C/H and each distinct
+  local M/L in review promoted is tracked by job-relative review.md#ID.
+  duplicate_links is a list of {left, right, reason} in a later review
+  (both earlier rounds) or decision (also current reviews). Keep an acyclic
+  undirected forest of evidence with both reports and the linking path.
+  Links never change severity, required individual rulings or carry.
+  resolved is a list of prior citations verified by the original reviewing
+  role on reissue. Worker claims cannot close anything. Re-report remaining
+  issues each round. Archive reset histories together, interpreting paths
+  within that generation. Never match across resets by path alone.
+* New work briefs require checks, a list (possibly empty) of distinct
+  {command, revision, outcome, evidence}. Use passed, failed, blocked,
+  unrun. Use unknown for unavailable revision, work.md for inline evidence
+  or output/NAME relative to task for a short sanitized artifact. Record
+  each workspace, dirty state and generated content identity in revision.
+  These are claims only. Reviewers compare actual inputs and invalidate
+  stale claims. Legacy omissions are unknown. Review every role again,
+  including clean roles, using only its own previous reviews, rulings,
+  work and affected controls. Expand on changed boundaries.
+* project.md verification defaults to []. Entries specify id, phases
+  ([review], [finish] or both), required boolean, seconds, optional lock,
+  kind (json or python) and file (one task output basename). Only fixed
+  isolated syntax checks on bounded bytes are executable. Never interpret
+  reports as commands. Run before reviews and before accepting completion
+  respectively. Retain verification.json per round with input digest,
+  configuration, result and separate monotonic lock wait and execution
+  observations. No additions to elapsed job time. Retry incomplete or
+  unsuccessful checks. Required nonpasses prevent advancement. Coordinate
+  locally per user by flock, bounded separately from execution.
+* import-usage --source NAME reads an explicitly staged sanitized JSON array
+  under the data root (outside projects). Atomically reconcile usage.json
+  by project/job, original brief path and random native identity. Preserve
+  source, separate exclusive token categories and reported or estimated
+  decimal cost with currency and basis. Missing means unknown. No pricing
+  inference, session discovery or cumulative totals. Reject contradictions.
+  Historical ambiguous observations remain unattributed.
+* Audit remains read-only. Keep evidence within the job for ordinary vendored
+  checkpoints. Never checkpoint raw imports. Require role version 3 for
+  changed output and revision instructions, retaining decision schema 2.
