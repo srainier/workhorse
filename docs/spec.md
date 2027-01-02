@@ -2334,3 +2334,10 @@ or attempts.reset-* by matching the review brief identity. Verify page bytes
 against the exact journal snapshot at dispatch, bookkeeping and audit. The
 pages are evidence within the checkpoint job scope. Existing snapshot briefs
 without pages continue to use the orchestrator-supplied handoff.
+
+Limit the installation-link exception to tasks/TASK/record.md. It never
+applies to a review by a reviewer named record. Recheck the held project
+directory against the visible project after publishing the projection
+before reporting success. If moved, stop and reconcile both trees against
+trusted history. Directory checks do not exclude a hostile concurrent
+writer with permission to replace the tree.
