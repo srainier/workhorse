@@ -2134,3 +2134,96 @@ Missing usage is derived at import time. coverage maps current native
 brief paths to identity and status. unknown counts unmeasured briefs plus
 unmatched rows, with unmatched also reported separately. A measurement
 can be partial. Omitted categories and null price remain unknown.
+
+## 20. Carry obligations and authority across jobs
+
+### 20.1 Evidence and transactions
+
+Use harness-run project --job PATH [--data-root ROOT] with exactly one of
+--show, --gate SLUG (both read-only), --apply JSON or --recover. Audit
+also reads the register. Use role version 4 for new launches. Preserve
+old records without inferring decisions. Project name plus a random ledger
+identity namespaces job IDs and reserved future job IDs. Never recycle IDs.
+Task IDs are job-local. A review brief's random identity distinguishes
+attempt/round paths reused after reset. Retain original report bytes in
+job history and bind their hash and qualified path including #heading.
+Match archived paths only within the corresponding reset generation.
+
+Beside project.md keep decisions.md (ordered canonical JSON events in
+Markdown code blocks) and obligations.md (derived current map). Each event
+has a SHA256 ID over project, predecessor, job, exact proposal, authority
+snapshot and result. Requests have no effect except to suspend that job.
+Authorized events are permanent. Replay the chain to validate the view.
+Publish decisions first then the view by bounded atomic replacement.
+Recover only a matching previous view with --recover. Retry book after
+interruption, using --resume on owner request for a halt. The source
+identity makes registration idempotent even before record.md or job.md
+publication. Never infer closure from either file.
+
+Take bounded local directory flock in tasks then project order when both
+are needed. Hold project only for short register operations, never across
+verification, dispatch, owner waits or network operations. Timing and
+suite locks remain separate. Compare expected prior revisions under lock.
+Checkpoint both project files with the job. Save referenced jobs separately
+before switching clones. Preserve all histories on divergence, compare
+ledger heads and restore a complete common snapshot then re-propose
+unshared changes with the owner. No local lock detects isolated rollback.
+Do not merge generated views by hand.
+
+### 20.2 Authority
+
+Owner-maintained project.md authority defaults to []. Each rule names
+action, job, task, severity (C/H/M/L or -) and mode delegate or owner.
+Exact values or "*" match. Exactly one matching delegate allows action.
+Missing, owner-only, ambiguous or insufficient scope requires owner.
+Changes affecting gates and closure require owner regardless of rules.
+Review --show and set owner_approval to the exact pending event ID in
+project.md, then repeat the operation. Remove approval afterwards.
+Changing rules invalidates approval. A changed proposal needs a new
+request. Use --apply '{"action":"withdraw","request":"ID"}' to abandon
+a pending request. Withdrawal never grants authority. Record rule set,
+ruling, rationale and evidence even on replayable operations. Only owner
+may edit configuration. Models cannot grant permission in reports or
+briefs. This assumes trusted launcher, orchestrator, owner configuration
+and machine evidence protected from arbitrary writes. Hashes detect
+inconsistency, do not authenticate people. No execution grants follow.
+
+### 20.3 Risks and gates
+
+At successful task finish before publication register each unresolved
+final critical/high or promoted finding as defer, including separate
+duplicate citations and decision evidence. Other findings remain local.
+No automatic historical migration. Owner is initially unassigned.
+Use --apply with action, id, previous (current revision), reason and:
+assign requires owner, jobs and milestones (complete unique ID lists),
+condition (what independent verification must demonstrate). Reserve
+future names within this project. Replace cancelled jobs explicitly.
+Milestone slugs are permanent including across display renames.
+severity requires severity. reopen requires a closed item and records
+contradictory evidence in reason. close requires review (job-relative
+final independent approving report in this assigned job with verified
+mapping obligation ID to current revision) and owner acceptance of
+the evidence against the condition. Preserve every severity and ruling.
+All states except closed block every listed gate. Gate tests current
+evidence each time and confers no release permission. Show unassigned
+items explicitly. Include open assigned and unassigned risks in planning,
+published planning record, work, reviews, decisions and handoff. Only
+publish risk evidence after the complete independent group returns.
+
+### 20.4 Effective contracts
+
+Use --apply with action amend, task, previous (last amendment ID or null),
+supersedes, replacement, reason, urgent boolean and nonempty rechecks
+(list of required passing work check names). Pin original published plan
+and substantive task contract. Apply ordered replacements in addition
+to untouched original instructions. Launch preferences remain §19.
+Amendments never edit plans, dependencies, completed history, schedules,
+permissions or risks. Completed tasks require successor work. Nonurgent
+changes require pending work. Urgent active changes block dispatch and
+advancement, drain all peers, reconcile CLI status and native timing.
+Require explicit owner resume after confirming no live or undispatched
+work can start. Archive the entire affected generation via §19 reset
+before preparing fresh work. Preserve workspace changes. Each new brief
+carries the ordered changes. Require exact applied_amendments ID list on
+completed work, passing named checks, normal independent reviews and
+verification. Worker checks remain claims. Audit uses the same contract.
