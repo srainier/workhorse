@@ -56,6 +56,58 @@ class Project(support.RootCase):
         self.book(fail=fail)
         return ref
 
+    def test_rejected_high_is_local(self):
+        self.task(reviewers=self.roles, max_rounds=3)
+        self.project(defaults={"max_attempts": 1})
+        self.report()
+        self.book()
+        self.review("api", True, rejection="poor-attempt")
+        path = self.folder / "reviews/api.md"
+        path.write_text(path.read_text().replace("changes", "reject"))
+        self.assertIn("rejected", self.book())
+        self.assertTrue(parse_document((self.base / "record.md").read_bytes())["carried_findings"])
+        self.call("audit")
+        self.new_job("successor")
+        self.assertFalse(self.show()["obligations"])
+        self.report()
+
+    def test_stage_two_carry_and_missing_project_fields(self):
+        record = self.base / "record.md"
+        fields = dict(task=self.task_id, status="done", runs=[dict(identity="a"*32)],
+                      carried_findings=["tasks/004-x/attempts/01/rounds/01/reviews/api.md#H1"])
+        self.write(record, support.document(fields))
+        self.new_job("successor")
+        self.assertFalse(self.show()["obligations"])
+        self.report()
+        for marker in (dict(project_version=1), dict(handoff={}), dict(obligations=[])):
+            self.write(record, support.document(dict(fields, **marker)))
+            self.call("project", "--gate", "release", fail=True)
+
+    def test_interrupted_record_publication(self):
+        import os
+        self.owner([self.rule()])
+        self.report()
+        self.book()
+        ref = self.review("api", True)
+        self.book()
+        self.write(self.folder / "decision.md", support.document(dict(status="complete",
+                   decision="proceed", rulings=[dict(finding=ref, action="carry", reason="later")])))
+        job = self.rootdir / "job.md"
+        before = job.read_bytes()
+        self.book()
+        job.write_bytes(before)
+        record = self.base / "record.md"
+        tmp = self.base / ".record.md.tmp-a123456789bc"
+        os.link(record, tmp)
+        self.assertEqual(len(self.show()["obligations"]), 1)
+        self.assertTrue(tmp.exists())
+        self.book()
+        self.assertFalse(tmp.exists())
+        self.assertEqual(self.book(), "done")
+        self.assertEqual(len(self.show()["decisions"]), 1)
+        os.link(record, self.base / "other")
+        self.call("project", "--show", fail=True)
+
     def test_missing(self):
         ref = self.defer(True)
         state = self.show()

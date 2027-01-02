@@ -64,8 +64,15 @@ def source(job, path):
 
 def read(fd, name):
     data, error = fsafe.read_at(fd, name, files.MAX_FILE_BYTES)
-    require(error == "missing" or (not error and fsafe.lstat_at(fd, name).st_nlink == 1),
-            "unsafe project evidence " + name)
+    if error == "missing":
+        return None
+    st = fsafe.lstat_at(fd, name)
+    require(not error and st, "unsafe project evidence " + name)
+    if st.st_nlink != 1:
+        # A concurrent book may have linked a complete record but not yet
+        # removed its temporary. Only book may finish that publication.
+        require(name == "record.md" and (installation_link(fd, name, st)
+                or single_again(fd, name, st)), "unsafe project evidence " + name)
     return data
 
 
@@ -103,18 +110,26 @@ def members(p):
     return [first] + rest
 
 
+def single_again(fd, name, st):
+    current = fsafe.lstat_at(fd, name)
+    return current and current.st_nlink == 1 and os.path.samestat(st, current)
+
+
+def installation_link(fd, name, st):
+    if st and st.st_nlink == 2:
+        for tmp in os.listdir(fd):
+            if re.fullmatch(r"[.]" + re.escape(name) + r"[.]tmp-[a-f0-9]{12}", tmp):
+                other = fsafe.lstat_at(fd, tmp)
+                if other and os.path.samestat(st, other):
+                    return True
+    return False
+
+
 def recover_link(fd, name):
-    st = fsafe.lstat_at(fd, name)
-    if not st or st.st_nlink != 2:
-        return
-    for tmp in os.listdir(fd):
-        if re.fullmatch(r"[.]" + re.escape(name) + r"[.]tmp-[a-f0-9]{12}", tmp):
-            other = fsafe.lstat_at(fd, tmp)
-            if other and os.path.samestat(st, other):
-                data, error = fsafe.read_at(fd, name, files.MAX_FILE_BYTES)
-                require(not error, "unsafe interrupted register")
-                put(fd, name, data, data)
-                return
+    if installation_link(fd, name, fsafe.lstat_at(fd, name)):
+        data, error = fsafe.read_at(fd, name, files.MAX_FILE_BYTES)
+        require(not error, "unsafe interrupted register")
+        put(fd, name, data, data)
 
 
 def compact(items, head):
@@ -290,11 +305,7 @@ class Register:
                 for path in names([name, "tasks", task]):
                     if re.fullmatch(r"record(?:[.]reset-\d{8}-\d{4,6})?[.]md", path):
                         record = frontmatter.parse_document(source(job, "tasks/" + task + "/" + path))
-                        if (record.get("project_version") or "handoff" in record or
-                                (record.get("carried_findings") and any(
-                                    run.get("identity") for run in record.get("runs", []))
-                                 and any(ref.split("#")[-1][0] in "CH"
-                                         for ref in record["carried_findings"]))):
+                        if {"project_version", "obligations", "handoff"}.intersection(record):
                             require("obligations" in record and "handoff" in record,
                                     "incomplete project record")
                         for key in record.get("obligations", []):
