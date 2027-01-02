@@ -277,6 +277,70 @@ class Project(support.RootCase):
         self.assertIn(key, (self.rootdir / self.book()[0]).read_text())
 
 
+    def test_required_schedule(self):
+        rules = [self.rule("amend")]
+        self.owner(rules)
+        check = dict(id="api", phases=["review", "finish"], file="api.json", kind="json",
+                     seconds=3, required=True)
+        self.project(authority=rules, verification=[check])
+        key = self.apply(self.amendment())["id"]
+        self.project(authority=rules)
+        self.book(fail=True)
+        self.project(authority=rules, verification=[check])
+        self.book("--resume")
+        self.write(self.base / "output/api.json", "{}")
+        self.write(self.folder / "work.md", support.document(dict(status="complete",
+                   applied_amendments=[key], checks=[dict(command="api", revision="known",
+                   outcome="passed", evidence="work.md")])))
+        self.book()
+        self.review("api")
+        self.book()
+        rows = json.loads((self.folder / "verification.json").read_text())
+        self.assertEqual([(r["phase"], r["outcome"]) for r in rows],
+                         [("review", "passed"), ("finish", "passed")])
+        self.call("audit")
+
+    def test_rollback(self):
+        self.owner([self.rule()])
+        self.defer()
+        for name in ("obligations.md", "decisions.md"):
+            (Path(self.project_dir) / name).unlink()
+        self.call("project", "--gate", "release", fail=True)
+        self.call("audit", fail=True)
+
+    def test_competing_carries_and_updates(self):
+        rules = [self.rule(job="*"), self.rule("severity", job="*", severity="H")]
+        self.owner(rules)
+        jobs = []
+        for name in ("one", "two"):
+            self.new_job(name)
+            jobs.append(self.job)
+            self.report()
+            self.book()
+            ref = self.review("api", True)
+            self.book()
+            self.write(self.folder / "decision.md", support.document(dict(status="complete",
+                       decision="proceed", rulings=[dict(finding=ref, action="carry", reason="later")])))
+
+        def compete(commands):
+            running = [subprocess.Popen(
+                       [support.LAUNCHER, *args, "--job", job, "--data-root", self.root],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE) for job, args in commands]
+            for proc in running:
+                proc.communicate()
+            return sorted(proc.returncode for proc in running)
+
+        self.assertEqual(compete([(job, ["book", "--orchestrator", "claude"])
+                                  for job in jobs * 2]), [0, 0, 0, 0])
+        items = self.show()["obligations"]
+        self.assertEqual(len(items), 2)
+        key = next(iter(items))
+        change = dict(action="severity", id=key, previous=items[key]["revision"], reason="impact")
+        self.assertEqual(compete([(job, ["project", "--apply", json.dumps(dict(change, severity=s))])
+                                  for job, s in zip(jobs, "ML")]), [0, 1])
+        self.assertEqual(len(self.show()["obligations"][key]["history"]), 2)
+
+
 class LiveReview(lifecyclesupport.LifecycleCase):
     def test_urgent_cli_group(self):
         from harness_run.project import identity

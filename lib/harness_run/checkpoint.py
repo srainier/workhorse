@@ -140,6 +140,12 @@ def save(args, out):
     from .project import register
     with register(job) as ledger:
         ledger.validate_sources()
+        ledger.check_records()
+        for name in {e["job"] for e in ledger.events} - {job.job_id}:
+            relative = str((project_dir / "jobs" / name).relative_to(repo))
+            if (not git(repo, "ls-files", "--", relative) or
+                    git(repo, "status", "--porcelain", "--untracked-files=all", "--", relative)):
+                raise HarnessError("checkpoint referenced job first: " + name)
         if ledger.raw and git(repo, "ls-files", "--others", "--ignored", "--exclude-standard",
                               "--", *paths[-2:]):
             raise HarnessError("ignored project history")

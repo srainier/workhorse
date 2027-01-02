@@ -76,7 +76,7 @@ class Register:
         elif action == "amend":
             task, severity = p["task"], "-"
             require(set(p) == {"task", "action", "previous", "urgent", "reason", "supersedes",
-                    "replacement", "rechecks", "plan", "contract", "obsolete"} and type(p["urgent"]) is bool
+                    "replacement", "rechecks", "plan", "contract", "obsolete", "required"} and type(p["urgent"]) is bool
                     and p["replacement"].strip() and p["supersedes"].strip()
                     and isinstance(p["rechecks"], list) and p["rechecks"]
                     and all(c.strip() for c in p["rechecks"]), "invalid amendment")
@@ -152,10 +152,44 @@ class Register:
             require(digest(source(job, matches[0])) == pin["brief_sha256"], "changed review brief")
             require(digest(data) == pin["sha256"], "changed review")
             if heading:
+                if p["decision_sha256"]:
+                    decision = matches[0].rsplit("/", 2)[0] + "/decision.md"
+                    require(digest(source(job, decision)) == p["decision_sha256"],
+                            "changed disposition evidence")
                 require(finding_ids(data.decode())[heading] == 1, "lost heading")
             else:
                 verify_report(data, p)
+                brief = frontmatter.parse_document(source(job, matches[0]))
+                require(brief["obligations"][p["id"]]["revision"] == p["previous"],
+                        "closure outside approved scope")
 
+    def check_records(self):
+        # Consult only published records, never another job's active reviewer group.
+        def names(parts):
+            try:
+                fd = fsafe.open_beneath(self.job.projects_root, [self.job.project, "jobs"] + parts)
+            except FileNotFoundError:
+                return []
+            try:
+                return os.listdir(fd)
+            finally:
+                os.close(fd)
+
+        for name in names([]):
+            if not locations.JOB_ID.fullmatch(name):
+                continue
+            job = locations.Job(self.job.data_root, self.job.project, name)
+            for task in names([name, "tasks"]):
+                if not locations.TASK_ID.fullmatch(task):
+                    continue
+                for path in names([name, "tasks", task]):
+                    if re.fullmatch(r"record(?:[.]reset-\d{8}-\d{4,6})?[.]md", path):
+                        record = frontmatter.parse_document(source(job, "tasks/" + task + "/" + path))
+                        for key in record.get("obligations", []):
+                            item = self.items[key]
+                            require(item["job"] == name and item["task"] == task
+                                    and item["ref"] in record["carried_findings"],
+                                    "register disagrees with source record")
 
     def __init__(self, job, fd, recover):
         self.job, self.fd = job, fd
@@ -296,6 +330,7 @@ def capture(book, carried):
     ids = []
     with register(book.job) as reg:
         reg.validate_sources()
+        require(book.chain == effective(reg, book.task), "effective contract changed")
         for ref in sorted(set(tracked["reports"]).intersection(carried)):
             path = ref.split("#")[0]
             token = book.complete[path[:-3] + ".brief.md"]["identity"]
@@ -306,6 +341,7 @@ def capture(book, carried):
                             sha256=digest(book.snapshot[path]), links=tracked["links"],
                             brief_sha256=digest(source(book.job, path[:-3] + ".brief.md")),
                             reason="unresolved final finding",
+                            decision_sha256=digest(decision) if decision else None,
                             decision=frontmatter.parse_document(decision) if decision else None)
             if key in reg.items:
                 require(all(reg.items[key][k] == v for k, v in proposal.items()), "changed carry")
@@ -345,6 +381,7 @@ def run(args, out):
                 result = reg.submit(p)
             elif args.gate is not None:
                 require(locations.SLUG.fullmatch(args.gate), "invalid gate")
+                reg.check_records()
                 blockers = [k for k, item in reg.items.items() if item["state"] != "closed"
                             and args.gate in item["milestones"]]
                 require(not blockers, "blocked by " + encode(blockers))
@@ -389,6 +426,9 @@ def prepare_amendment(job, proposal):
     proposal["obsolete"] = [b["identity"] for _, b, result in audit.inventory(row["id"])
                             if result == "succeeded"]
     require(not audit.errors, "invalid amendment history")
+    from .verification import validate
+    config = job.project_source("project", "project.md").read_frontmatter()
+    proposal["required"] = [c for c in validate(config.get("verification", [])) if c["required"]]
     proposal.update(pins(job, row["id"]))
 
 
@@ -409,7 +449,14 @@ def confirm(chain, fields):
         require(all(set(a["rechecks"]) <= passed for a in chain), "missing amendment recheck")
 
 
+def check_schedule(chain, schedule):
+    require(all(check in schedule for change in chain for check in change["required"]),
+            "amended task lost required verification")
+
+
 def current(chain, brief):
+    if brief.get("run") == "work" and brief.get("amendments", []) == chain:
+        check_schedule(chain, brief.get("schedule", []))
     return (brief.get("amendments", []) == chain and
             all(brief.get("identity") not in a["obsolete"] for a in chain))
 
@@ -430,6 +477,7 @@ def boundary(book):
                     and owner_config(book.job).get("owner_approval") == pending["id"],
                     "owner decision required " + pending["id"])
         book.chain = effective(reg, book.task)
+        check_schedule(book.chain, book.schedule)
         book.risks = reg.relevant()
     active = [(path, b) for path, b, result in book.inventory if result == "succeeded"]
     if all(current(book.chain, b) for _, b in active):
@@ -464,6 +512,7 @@ def inspect(job):
         state = audit.read("job.md") or {}
         for row in state.get("tasks", []):
             task = row["id"]
+            require(locations.TASK_ID.fullmatch(task), "invalid task")
             chain = effective(reg, task)
             for path, brief, result in audit.inventory(task):
                 if result != "succeeded":
