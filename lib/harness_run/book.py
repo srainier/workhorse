@@ -97,6 +97,7 @@ class Book:
     def __init__(self, job, audit, args, fd, raw, state, rows):
         self.job, self.audit, self.args, self.fd = job, audit, args, fd
         self.raw, self.state, self.rows = raw, state, rows
+        self.was_halted = state.get("status") == "halted"
         self.read = audit.source
         self.project = job.project_source("project", "project.md").read_frontmatter()
 
@@ -203,8 +204,9 @@ class Book:
         lines = ["Read harness:docs/runs.md, type_file and " + self.base + "task.md.",
                  "Follow output_mode. Write output last or return only the complete document.",
                  "Read task Answers. Reconcile surviving changes from superseded runs."]
-        if self.risks:
-            fields["obligations"] = old.get("obligations", self.risks) if old else self.risks
+        risks = old.get("obligations") if old else self.risks
+        if risks:
+            fields["obligations"] = risks
             lines.append("Address listed obligations and preserve citations in planning and handoff.")
         if self.chain:
             fields["amendments"] = self.chain
@@ -623,6 +625,8 @@ class Book:
         require(not self.audit.errors, "invalid existing record")
         if status == "done":
             record["obligations"], record["handoff"] = project.capture(self, carried)
+            if prior and "handoff" in prior:
+                record["handoff"] = prior["handoff"]
         if status == "done" and self.task == "000-plan":
             routing.check_copies(self.job.path)
             draft = self.base + "output/"

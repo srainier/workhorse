@@ -454,3 +454,80 @@ verification:
         for item in (history, path, self.job_path / "job.md"):
             self.assertEqual(item.read_bytes(), (clone / item.relative_to(self.repo)).read_bytes())
         self.assertFalse((clone / "unfinished").exists())
+
+    def test_project_restore(self):
+        import json
+        from harness_run.project import identity
+        launcher = self.cmd[0]
+        data = self.repo / "harness"
+        shutil.copytree(Path(support.REPO) / "types", self.repo / "workhorse/types")
+        task = self.job_path / "tasks/001-api"
+        task.mkdir(parents=True)
+        row = dict(id="001-api", status="pending")
+        (self.job_path / "job.md").write_text(support.document(dict(id=self.job_path.name,
+            project="demo", branch="job-demo", tasks=[row], current_task=None,
+            plan_imported=True, status="running")))
+        (self.job_path / "plan.md").write_text(support.document(dict(tasks=[row])))
+        (task / "task.md").write_text(support.document(dict(id="001-api", type="worker",
+            reviewers=[dict(name="api", type="reviewer", focus="coverage", provider="same")],
+            max_rounds=1, workspaces=["repo"])))
+        rules = [dict(job=self.job_path.name, task="001-api", severity="*", mode="delegate",
+                      action="*")]
+        project = self.project / "project.md"
+        config = data / "config.md"
+        project.write_text(project.read_text().replace("role_models: {}",
+            "role_models: {worker: opus}\nauthority: " + json.dumps(rules)))
+        config.write_text(config.read_text().replace("vendored: true",
+            "vendored: true\nauthority_pins: " + json.dumps(dict(demo=identity(rules)))))
+        self.git("add", "workhorse/types", "harness/config.md", "harness/projects/demo/project.md")
+        self.git("commit", "-qm", "owner configuration")
+
+        def call(*args, fail=False):
+            result = subprocess.run([launcher, *args, "--job", self.job_path, "--data-root", data],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, int(fail), result.stderr)
+            if not fail:
+                return json.loads(result.stdout)
+
+        book = ("book", "--orchestrator", "claude")
+        amend = dict(action="amend", task="001-api", previous=None, reason="coverage",
+                     urgent=False, supersedes="old", replacement="new", rechecks=["api"])
+        change = call("project", "--apply", json.dumps(amend))
+        path = self.job_path / call(*book)[0]
+        self.assertEqual(parse_document(path.read_bytes())["model"], "opus")
+        (path.parent / "work.md").write_text(support.document(dict(status="complete",
+            applied_amendments=[change["id"]], checks=[dict(command="api", outcome="passed",
+            revision="unknown", evidence="work.md")])))
+        review = call(*book)[0][:-9] + ".md"
+        (self.job_path / review).write_text(support.document(dict(status="complete",
+            reviewer="api", verdict="changes", findings=dict(high=1)), "### H1 [high] API"))
+        call(*book)
+        (path.parent / "decision.md").write_text(support.document(dict(status="complete",
+            decision="proceed", rulings=[dict(finding=review + "#H1", action="carry", reason="risk")])))
+        call(*book)
+        item, = call("project", "--show")["obligations"].values()
+        assign = json.dumps(dict(action="assign", id=item["id"], previous=item["revision"],
+            reason="gate", condition="API passes", owner="Kim", milestones=["release"], jobs=["next"]))
+        call("project", "--apply", assign, fail=True)
+        request = call("project", "--show")["pending"][self.job_path.name]["id"]
+        old = config.read_text()
+        config.write_text(old.replace("vendored: true", "vendored: true\nowner_approval: " + request))
+        call("project", "--apply", assign)
+        config.write_text(old)
+        hook = self.remote / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.save("push failed")
+        hook.unlink()
+        (self.repo / "unfinished").touch()
+        self.save("outside checkpoint")
+        clone = Path(self.tmp) / "restore"
+        self.git("clone", "-qb", "job-demo", self.remote, clone)
+        restored = clone / launcher.relative_to(self.repo)
+        job = clone / self.job_path.relative_to(self.repo)
+        subprocess.check_call([restored, "audit", "--job", job])
+        state = json.loads(subprocess.check_output([restored, "project", "--job", job,
+                            "--data-root", clone / "harness", "--show"]))
+        self.assertEqual(state["obligations"][item["id"]]["milestones"], ["release"])
+        self.assertEqual(state["decisions"][0], change)
+        self.assertFalse((clone / "unfinished").exists())

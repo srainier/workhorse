@@ -236,6 +236,10 @@ def _launch(dir_fd, name, kind, brief, plan, foreground):
     supervisor = Supervisor(plan, kind, name, os.dup(dir_fd), cli_fd)
     try:
         supervisor.prepare()
+        # Check again after taking the live CLI lock. Urgent reset now sees us.
+        check_same_directory(dir_fd, os.path.dirname(plan.output_path))
+        briefs.load_brief(plan.data_root, os.path.join(os.path.dirname(plan.output_path),
+                                                       name + ".brief.md"))
     except Exception as error:
         category = getattr(error, "category", events.LAUNCH_ERROR)
         if isinstance(error, AlreadyExists):

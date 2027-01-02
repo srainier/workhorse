@@ -115,6 +115,9 @@ class StageTwo(support.RootCase):
         self.book()
         self.assertEqual(frontmatter.parse_document((self.base / "record.md").read_bytes())
                          ["carried_findings"], [a, b])
+        items = self.call("project", "--show")["obligations"].values()
+        self.assertEqual(sorted(item["ref"] for item in items), [a, b])
+        self.assertTrue(all(item["links"] == result["links"] for item in items))
         self.call("audit")
 
     def test_usage(self):

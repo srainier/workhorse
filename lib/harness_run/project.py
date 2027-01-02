@@ -25,6 +25,17 @@ def markdown(title, value):
     return ("# " + title + "\n\n    " + encode(value) + "\n").encode()
 
 
+def source(job, path):
+    parts = path.split("/")
+    fd = fsafe.open_beneath(job.projects_root, [job.project, "jobs", job.job_id, *parts[:-1]])
+    try:
+        data = read(fd, parts[-1])
+        require(data is not None, "missing project citation")
+        return data
+    finally:
+        os.close(fd)
+
+
 def read(fd, name):
     data, error = fsafe.read_at(fd, name, files.MAX_FILE_BYTES)
     require(error == "missing" or (not error and fsafe.lstat_at(fd, name).st_nlink == 1),
@@ -65,7 +76,7 @@ class Register:
         elif action == "amend":
             task, severity = p["task"], "-"
             require(set(p) == {"task", "action", "previous", "urgent", "reason", "supersedes",
-                    "replacement", "rechecks", "plan", "contract"} and type(p["urgent"]) is bool
+                    "replacement", "rechecks", "plan", "contract", "obsolete"} and type(p["urgent"]) is bool
                     and p["replacement"].strip() and p["supersedes"].strip()
                     and isinstance(p["rechecks"], list) and p["rechecks"]
                     and all(c.strip() for c in p["rechecks"]), "invalid amendment")
@@ -130,13 +141,15 @@ class Register:
             audit = Audit(job.path)
             ref, _, heading = p.get("ref", p.get("review")).partition("#")
             task = ref.split("/")[1]
-            require(locations.TASK_ID.fullmatch(task), "bad source task")
+            require(locations.TASK_ID.fullmatch(task) and ref.startswith("tasks/" + task + "/attempts/"),
+                    "bad source task")
             pin = p if heading else p["observation"]
             matches = [path for path, b, r in audit.usage_inventory(task)
                        if r == "succeeded" and b.get("identity") == pin["generation"]
                        and b["run"] == "review" and b["output"] == ref]
             require(len(matches) == 1 and not audit.errors, "lost review generation")
-            data = job.job_source(*(matches[0][:-9] + ".md").split("/")).read_bytes()
+            data = source(job, matches[0][:-9] + ".md")
+            require(digest(source(job, matches[0])) == pin["brief_sha256"], "changed review brief")
             require(digest(data) == pin["sha256"], "changed review")
             if heading:
                 require(finding_ids(data.decode())[heading] == 1, "lost heading")
@@ -160,12 +173,13 @@ class Register:
                 and data["events"], "wrong project history")
         previous = None
         for event in data["events"]:
-            if event == data["events"][-1] and self.events:
+            if event is data["events"][-1] and self.events:
                 previous = self.render()
             self.replay(event)
         require(self.raw == self.journal(), "invalid decision history")
         if self.view != self.render():
             require(recover and self.view == previous, "unfinished project transition, check --recover")
+            self.validate_sources()
             put(fd, VIEW, self.render(), self.view)
             self.view = self.render()
 
@@ -244,7 +258,7 @@ def register(job, recover=False):
     try:
         timing.lock(fd)
         yield Register(job, fd, recover)
-    except (KeyError, ValueError, IndexError, TypeError, AttributeError, RecursionError) as exc:
+    except (KeyError, ValueError, IndexError, TypeError, AttributeError, RecursionError, OSError) as exc:
         raise HarnessError("invalid project evidence: " + str(exc))
     finally:
         os.close(fd)
@@ -270,7 +284,10 @@ def observe(job, p):
               and (b["attempt"], b["round"]) == (row["attempt"], row["round"])]
     data = audit.source(p["review"]).read_bytes()
     verify_report(data, p)
-    return dict(generation=brief["identity"], sha256=digest(data))
+    require(brief.get("obligations", {}).get(p["id"], {}).get("revision") == p["previous"],
+            "verification outside reviewed scope")
+    return dict(generation=brief["identity"], sha256=digest(data),
+                brief_sha256=digest(source(job, p["review"][:-3] + ".brief.md")))
 
 
 def capture(book, carried):
@@ -278,6 +295,7 @@ def capture(book, carried):
     tracked = findings(book.audit, book.inventory)
     ids = []
     with register(book.job) as reg:
+        reg.validate_sources()
         for ref in sorted(set(tracked["reports"]).intersection(carried)):
             path = ref.split("#")[0]
             token = book.complete[path[:-3] + ".brief.md"]["identity"]
@@ -286,6 +304,7 @@ def capture(book, carried):
             decision = book.snapshot.get(book.folder + "decision.md")
             proposal = dict(action="defer", task=book.task, id=key, ref=ref, generation=token,
                             sha256=digest(book.snapshot[path]), links=tracked["links"],
+                            brief_sha256=digest(source(book.job, path[:-3] + ".brief.md")),
                             reason="unresolved final finding",
                             decision=frontmatter.parse_document(decision) if decision else None)
             if key in reg.items:
@@ -347,8 +366,14 @@ def run(args, out):
 
 def pins(job, task):
     require(locations.TASK_ID.fullmatch(task) and task != "000-plan", "invalid amendment task")
-    return dict(plan=digest(job.job_source("plan.md").read_bytes()),
-                contract=snapshots.contract(job.job_source("tasks", task, "task.md").read_bytes()))
+    plan = source(job, "plan.md")
+    contract = snapshots.contract(source(job, "tasks/" + task + "/task.md"))
+    if not job.job_source("job.md").read_frontmatter().get("plan_imported"):
+        draft = "tasks/000-plan/output/"
+        require(plan == source(job, draft + "plan.md") and
+                contract == snapshots.contract(source(job, draft + "tasks/" + task + ".md")),
+                "amendment requires original published inputs")
+    return dict(plan=digest(plan), contract=contract)
 
 
 def prepare_amendment(job, proposal):
@@ -359,6 +384,11 @@ def prepare_amendment(job, proposal):
             "amend pending tasks only or request urgent stop")
     require(not any(k in state for k in ("archiving", "resetting", "retrying")),
             "finish recovery before amending")
+    from .audit import Audit
+    audit = Audit(job.path)
+    proposal["obsolete"] = [b["identity"] for _, b, result in audit.inventory(row["id"])
+                            if result == "succeeded"]
+    require(not audit.errors, "invalid amendment history")
     proposal.update(pins(job, row["id"]))
 
 
@@ -379,10 +409,15 @@ def confirm(chain, fields):
         require(all(set(a["rechecks"]) <= passed for a in chain), "missing amendment recheck")
 
 
+def current(chain, brief):
+    return (brief.get("amendments", []) == chain and
+            all(brief.get("identity") not in a["obsolete"] for a in chain))
+
+
 def dispatch(job, brief):
     with register(job) as reg:
         require(job.job_id not in reg.pending, "pending owner decision")
-        require(brief.get("amendments", []) == effective(reg, brief.get("task")),
+        require(current(effective(reg, brief.get("task")), brief),
                 "superseded instructions")
 
 
@@ -397,10 +432,10 @@ def boundary(book):
         book.chain = effective(reg, book.task)
         book.risks = reg.relevant()
     active = [(path, b) for path, b, result in book.inventory if result == "succeeded"]
-    if all(b.get("amendments", []) == book.chain for _, b in active):
+    if all(current(book.chain, b) for _, b in active):
         return None
     require(book.chain and book.chain[-1]["urgent"], "wrong effective instructions")
-    if not book.args.resume:
+    if not book.args.resume or not book.was_halted:
         book.state.update(status="halted", halt=dict(reason="needs-human", task=book.task,
                           detail="urgent amendment, drain all launches", superseded=[]))
         return book.save("halt for urgent amendment")
@@ -433,16 +468,22 @@ def inspect(job):
             for path, brief, result in audit.inventory(task):
                 if result != "succeeded":
                     continue
-                require(brief.get("amendments", []) == chain, "stale effective instructions")
+                require(current(chain, brief), "stale effective instructions")
                 if brief["run"] == "work" and brief.get("identity"):
                     report = audit.read(brief["output"], optional=True)
                     if report and report.get("status") == "complete":
                         confirm(chain, report)
             record = audit.read("tasks/" + task + "/record.md", optional=True)
             if record and "obligations" in record:
-                require(all(reg.items[k]["job"] == job.job_id and
-                            reg.items[k]["ref"] in record["carried_findings"]
-                            for k in record["obligations"]), "lost obligation")
+                from .evidence import findings
+                inv = list(audit.inventory(task))
+                tracked = findings(audit, inv)
+                generations = {b["output"]: b["identity"] for _, b, result in inv
+                               if result == "succeeded"}
+                expected = [identity([reg.project, job.job_id, ref, generations[ref.split("#")[0]]])
+                            for ref in sorted(set(tracked["reports"]).intersection(record["carried_findings"]))]
+                require(expected == record["obligations"] and set(expected) <= reg.items.keys(),
+                        "lost obligation")
         require(not audit.errors, ", ".join(audit.errors))
         return [k for k, item in reg.items.items() if item["state"] != "closed"
                 and (not item["owner"] or not item["jobs"])]
