@@ -10,6 +10,7 @@ workspaces:
       Never change harness/ or workhorse/ as workspace content.
       Stage and commit only your own code paths on the current branch.
       Never push, switch or create branches, or rewrite history.
+verification: []                    # project checks per docs/spec.md §16
 defaults: {}
 role_models: {}
 ---

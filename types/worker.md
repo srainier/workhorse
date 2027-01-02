@@ -1,5 +1,5 @@
 ---
-review_rules_version: 2
+review_rules_version: 3
 name: worker
 description: General-purpose work run. Does a task's work, writes its outputs, and in later rounds revises based on review findings.
 model: sonnet
@@ -55,3 +55,12 @@ why. Before you continue:
   a retry or a person can undo your work.
 - Under *Learnings*, note anything a future job in this project should know. Nothing
   writes these to context automatically.
+
+## Check evidence
+
+Always include checks per spec §16, including on halt. Use [] only if no
+check applies. Record each command once, its actual revision (including
+dirty and multi-workspace inputs), outcome and sanitized evidence. Report
+failures as failed even if other checks could not run. Do not assert
+independent closure, promote or link reports. Read the previous reviews
+and rulings supplied in the brief and answer tracked findings.

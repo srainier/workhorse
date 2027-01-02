@@ -1,5 +1,6 @@
 ---
 status: complete
+duplicate_links: []              # [{left: "tasks/.../a.md#H1", right: "tasks/.../b.md#H1", reason: "same interface"}]
 decision: proceed                # revise | proceed | reject | halt
 rejection: null                  # blocked | poor-attempt when rejecting
 halt_reason: null                # only when halting

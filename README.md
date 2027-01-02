@@ -490,7 +490,7 @@ no planning history.
 On upgrade, check the actual type files selected by `resolve` against
 [the review rules](docs/spec.md#rules-after-each-round), including project overrides.
 In vendored projects move model-only overrides to `role_models` in project.md.
-After reconciling each override with §14, set integer `review_rules_version: 2`
+After reconciling each override with §14, set integer `review_rules_version: 3`
 in its frontmatter. Resolve rejects stale or missing declarations. Keep existing
 job records intact.
 
@@ -679,7 +679,7 @@ so commit changes to the harness before starting jobs that should use them.
 
 ## Plan checks and runner timing
 
-Review version 2 overrides against §14 again on upgrade, including the
+Review version 3 overrides against §14 again on upgrade, including the
 [planning exercise](docs/planning-acceptance.md) and individual limit rulings.
 The orchestrator supplies planning checks even to custom roles. A version
 declaration cannot establish that a role follows its instructions.
@@ -696,5 +696,14 @@ native runs (up to 60 seconds). Longer native runs, suspected suspend and
 unexplained gaps stay unknown. Unmeasured intervals have null durations
 and a separate count. Aggregate includes overlapping reviews. Waiting
 and paused time require explicit matched observations. See spec §13.
-Keep legacy records. Upgrade overrides to version 2 after reconciling
+Keep legacy records. Upgrade overrides to version 3 after reconciling
 their instructions, including structured rulings and cited counterevidence.
+
+### Stage 2 operations
+
+Use [spec §16](docs/spec.md#16-stage-two-mechanical-operations) for the
+book, findings and import-usage commands, project verification examples
+and replay rules. Upgrade project and user overrides from role version 2
+to 3 by incorporating checks, independent reissue and citation rules from
+the corresponding built-in types. Retain version 2 decision and timing
+formats. Finish active old tasks before upgrading. No historical backfill.

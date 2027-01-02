@@ -92,3 +92,12 @@ them.
 Only the orchestrator records observations in job-root timing.json. Never edit
 it or run timing commands as a subagent. Your finished timestamp is separate
 from when the orchestrator observes completion.
+
+## Structured evidence
+
+Use the version 3 role and current templates. Work reports include checks
+even on halt. Treat verification.json beside work.md as launcher evidence
+for the configured artifact only. Check input digests before relying on it.
+Never edit it, usage.json or timing.json. Do not invoke bookkeeping commands
+from runs. Independent reviewers must avoid peer reports this round and
+the findings command. See spec §16 for citation and continuation formats.

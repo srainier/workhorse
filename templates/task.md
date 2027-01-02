@@ -10,6 +10,7 @@ outputs:                         # deliverables, under this task's output/
   - tasks/001-example/output/design.md
 workspaces: [api]                # workspaces this task may change
 reviewers:
+  # Keep this roster through every revision, including previously clean roles.
   - name: review
     type: reviewer
     focus: General correctness and quality against the task's goal

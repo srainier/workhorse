@@ -1959,3 +1959,97 @@ Keep the existing launch, timing, owner resume and checkpoint protocols.
 * Audit remains read-only. Keep evidence within the job for ordinary vendored
   checkpoints. Never checkpoint raw imports. Require role version 3 for
   changed output and revision instructions, retaining decision schema 2.
+
+### 16.1 Command and storage details
+
+Use the launcher in §8 with these arguments (options shown in brackets).
+
+```
+book --job DIR [--data-root ROOT] --orchestrator claude|codex [--no-native-effort] [--ambiguous] [--interrupt IDENTITY]
+findings --job DIR [--data-root ROOT] --task ID
+import-usage --job DIR [--data-root ROOT] --source NAME
+```
+
+Book writes job.md, canonical attempt/round brief files, verification.json,
+task record.md, rejection archives and approved plan copies. It reads project
+and resolution inputs, task contract, history and current run evidence.
+A JSON array of paths denotes the group to reconcile. A string describes
+a transition or state. Stop on error, reconcile and repeat. Supply
+--ambiguous to request §14 ambiguity routing. Keep the same orchestrator
+and native effort capability throughout a group. Finish prior-version
+active tasks under their pinned version before switching. Never change
+versions mid-transition. Historical audit still accepts legacy records.
+
+The job prepared map binds paths to brief identity (128 random bits).
+Each brief gets one identity, independent of optional timing events.
+After confirming an interrupted native run stopped, pass that identity
+to --interrupt. Missing output alone does not prove interruption. The
+temporary archiving list in job.md stores pairs of brief path and suffix.
+Replay book before doing anything else, even on a halt. It moves current
+output, CLI directory and brief in that order, then clears the intent.
+Keep archived paths as historical evidence. Use §14 manual reconciliation
+for already premature legacy publications. Compare record and copies
+before replay. Never replace conflicts. Job locks coordinate participating
+writers only. Do not edit job inputs or launch during transitions.
+
+For each unresolved tracked report in the current attempt, later reviews
+by that role supply resolved or continued, e.g.
+`continued: [{prior: "tasks/001-api/attempts/01/rounds/01/reviews/api.md#H1", current: H2}]`.
+Continue C/H only to another C/H. Neither field replaces required final
+rulings. Use findings after all independent reports. It reads job evidence
+and prints reports and links without writing. Never pass it to current peers.
+Records retain work checks and successful output SHA-256 digests.
+A work revision of sha256:HEX with output/NAME binds to those exact bytes
+on the current round. Other revision descriptions are reviewed by humans
+or runs. Never infer a clean Git state or a verification pass.
+
+Example project frontmatter for generated artifacts in every task:
+
+```yaml
+verification:
+  - {id: schema, phases: [review, finish], required: true, kind: json, file: schema.json, seconds: 10, lock: schema, wait: 30}
+  - {id: syntax, phases: [review], required: false, kind: python, file: client.py, seconds: 5}
+```
+
+These check JSON parsing and Python AST parsing only. Use work checks for
+workspace suites. Lock names, check IDs and files are slugs. Seconds and
+wait are integers 1–3600, wait defaults to 30. The private directory
+under /tmp uses UID and hashed lock name. Never remove it during use.
+A lock is held by descriptor, inherited by the isolated parser so a dead
+parent cannot release protection before the child exits. Shared local
+filesystem and user required. Denied access blocks execution. Children
+run in new process groups. Timeout kills the group. Interrupt or crash
+leaves interrupted or unrun evidence. Rerun book to retry. Each phase
+checks the latest matching successful row for that brief, configuration,
+artifact digest and exit zero. Outcomes include lock-timeout and timeout.
+wait_ms and execution_ms can be null and are separate from timing totals.
+Only the orchestrator runs book with its ordinary permissions. No new
+sandbox exceptions, shell commands, write roots or provider permissions.
+
+### 16.2 Native usage interchange
+
+Stage a sanitized UTF-8 JSON array as ROOT/NAME, a regular file with a
+slug basename. This is an explicit Workhorse interchange, not a provider
+session format. Copy only observed per-launch values. Example synthetic row:
+
+```json
+[{"job":"demo/20261125-1430-example","brief":"tasks/001-api/attempts/01/rounds/01/work.brief.md","identity":"11111111111111111111111111111111","provider":"claude","source":"owner-export-1","tokens":{"input":0,"output":25},"cost":null}]
+```
+
+Use the dispatched brief identity recorded alongside the native result,
+never infer identity from today's occupant. Use null if unavailable.
+Source is a stable slug. Provider is claude or codex. Omit unavailable
+input, output, cache_read and cache_write counts. Supply only disjoint
+nonnegative integer counts, excluding cache from input. Do not add
+overlapping totals. Use null or for example
+`{"kind":"reported","currency":"USD","amount":"0.012","basis":"invoice line 7"}`.
+Externally estimated amounts use estimated and a basis naming pricing
+source, date, model, billed categories, calculation and rounding. No
+in-launcher pricing. Unknown price or unsupported model means null.
+The command writes only usage.json, a map by identity with original path,
+merging missing fields from compatible snapshots. Reject conflicts as a
+batch. Repeat after truncation or interruption with the complete input.
+Results include current paths (also archived attempts), observation count
+and unknown count. Unmatched rows remain at source. Clones share identities
+for preserved briefs, including missing timing. Never combine ledgers by
+summing across clones. No prompt text, credentials or raw logs.
