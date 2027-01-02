@@ -55,6 +55,7 @@ _OTHER_NUMBERS = [
 ]
 _BLOCK_HEADER = re.compile(r"([|>])([-+]?)(?: +#.*| *)")
 _DOUBLE_ESCAPES = {
+    "b": "\b", "f": "\f",
     "\\": "\\", '"': '"', "/": "/", "n": "\n", "t": "\t", "r": "\r", "0": "\0",
 }
 _HEX_ESCAPES = {"x": 2, "u": 4, "U": 8}

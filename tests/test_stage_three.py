@@ -294,6 +294,17 @@ class Project(support.RootCase):
         self.call("audit")
         archive, = self.base.glob("attempts.reset-*")
         report = archive / ref.split("#")[0].split("attempts/")[1]
+        original = self.rootdir
+        old = self.show()["obligations"][key]
+        self.report()
+        self.book()
+        self.review("api", True)
+        self.new_job("after-reset")
+        citation = self.report()["obligations"][key]
+        self.assertEqual(citation["ref"], ref)
+        self.assertEqual(citation["resolved_ref"], str(report.relative_to(original)) + "#H1")
+        self.assertEqual(citation["generation"], old["generation"])
+        self.assertEqual(citation["sha256"], old["sha256"])
         report.write_text("replaced")
         self.call("project", "--gate", "release", fail=True)
         self.call("audit", fail=True)
@@ -438,8 +449,62 @@ class Project(support.RootCase):
         self.assertEqual(len(self.show()["obligations"][key]["history"]), 2)
 
 
+    def test_duplicate_batch(self):
+        self.owner([self.rule()])
+        self.roles.append(dict(self.roles[0], name="peer"))
+        self.task(reviewers=self.roles, max_rounds=1)
+        self.report()
+        self.book()
+        refs, n = [], 80
+        for role in self.roles:
+            name = role["name"]
+            path = self.folder / ("reviews/" + name + ".md")
+            self.write(path, support.document(dict(status="complete", reviewer=name,
+                       verdict="changes", findings={"high": n}),
+                       "\n".join("### H%d [high] finding" % i for i in range(1, n+1))))
+            refs.append([str(path.relative_to(self.rootdir)) + "#H%d" % i for i in range(1, n+1)])
+        self.book()
+        links = [dict(left=a, right=b, reason="same failure") for a, b in zip(*refs)]
+        rulings = [dict(action="carry", reason="later", finding=r) for group in refs for r in group]
+        self.write(self.folder / "decision.md", support.document(dict(status="complete",
+                   decision="proceed", rulings=rulings, duplicate_links=links)))
+        self.book()
+        self.assertEqual(self.book(), "done")
+        items = self.show()["obligations"]
+        self.assertEqual(len(items), 2*n)
+        for item in items.values():
+            edge, = item["links"]
+            self.assertIn(item["ref"], (edge["left"], edge["right"]))
+        self.new_job("other")
+        head = self.report()["obligations"]["snapshot"]
+        self.assertEqual(set(self.call("project", "--show", "--at", head)["handoff"]), set(items))
+
+    def test_assignment_control_characters(self):
+        self.owner([self.rule()])
+        self.defer()
+        item, = self.show()["obligations"].values()
+        p = dict(action="assign", id=item["id"], previous=item["revision"], reason="risk",
+                 owner="Sam", condition="check\b\f\\b\\f\u2028\u0085\u007f\ufeff\u009b\ufffe",
+                 jobs=["next"], milestones=["release"])
+        self.apply(dict(p, condition="bad\ud800"), True)
+        self.assertFalse(self.show()["pending"])
+        self.approve(p)
+        self.new_job("next")
+        self.assertEqual(self.report()["obligations"][item["id"]]["condition"], p["condition"])
+
+    def test_foreign_registers(self):
+        for name in ("obligations.md", "decisions.md"):
+            path = Path(self.project_dir) / name
+            path.write_text("owner notes")
+            result = subprocess.run([support.LAUNCHER, "project", "--job", self.job,
+                                     "--data-root", self.root, "--show"], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("foreign " + name, result.stderr)
+            self.assertEqual(path.read_text(), "owner notes")
+            path.unlink()
+
     def test_forbidden_and_batch(self):
-        poison = "\u2028\u0085\u007f\ufeff\u009b\ufffe"
+        poison = "\b\f\u2028\u0085\u007f\ufeff\u009b\ufffe"
         self.report()
         self.book()
         path = self.folder / "reviews/api.md"

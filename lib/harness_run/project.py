@@ -134,7 +134,8 @@ def recover_link(fd, name):
 
 def compact(items, head):
     # Never embed model-authored ruling prose or unbounded history in a launch.
-    refs = {key: {k: item[k] for k in ("revision", "job", "ref", "severity", "condition")}
+    refs = {key: {k: item[k] for k in ("revision", "job", "ref", "generation",
+                                      "sha256", "resolved_ref", "severity", "condition")}
             for key, item in items.items()}
     if len(encode(refs).encode("ascii", "backslashreplace")) > 8192:
         return {"snapshot": head, "count": len(refs)}
@@ -235,12 +236,18 @@ class Register:
                 return past.relevant(job)
         raise HarnessError("unknown obligation snapshot")
 
+    def located(self, items):
+        # Physical paths can change after a reset. Never store them in the
+        # hashed projection or use them in place of the original citation.
+        return {k: dict(v, resolved_ref=self.locations[k]) for k, v in items.items()}
+
     def summary(self):
-        return compact(self.relevant(), self.events[-1]["id"] if self.events else None)
+        return compact(self.located(self.relevant()), self.events[-1]["id"] if self.events else None)
 
     def validate_sources(self):
         from .audit import Audit, finding_ids
         inventories, sources, headings = {}, {}, {}
+        self.locations = {}
         for event, p in ((e, m) for e in self.events for m in members(e["proposal"])):
             if event["result"] == "request" or p["action"] not in ("defer", "close"):
                 continue
@@ -270,6 +277,7 @@ class Register:
             require(digest(cached(matches[0])) == pin["brief_sha256"], "changed review brief")
             require(digest(data) == pin["sha256"], "changed review")
             if heading:
+                self.locations[p["id"]] = matches[0][:-9] + ".md#" + heading
                 if p["decision_sha256"]:
                     decision = matches[0].rsplit("/", 2)[0] + "/decision.md"
                     require(digest(cached(decision)) == p["decision_sha256"],
@@ -328,6 +336,8 @@ class Register:
         self.items, self.pending, self.changes = {}, {}, {}
         self.events = []
         self.config = owner_config(job) if self.raw else {}
+        if self.view and not self.view.startswith(b"# Obligations\n\n    "):
+            raise HarnessError("foreign obligations.md: preserve prose under another name before upgrade")
         if self.raw is None:
             require(self.view is None and self.marker is None, "missing project decisions, restore registers")
             self.project = job.project + "/" + secrets.token_hex(16)
@@ -411,13 +421,13 @@ class Register:
                 require(result == "owner" and body["approval"] == pending["id"]
                         and p == pending["proposal"] and body["rules"] == pending["rules"]
                         and body["pin"] == pending["pin"] and approved(self.config, pending["id"]),
-                        "stale approval")
+                        "stale approval or missing config.md authorization " + pending["id"])
                 del self.pending[job]
             elif allowed:
                 active = self.config.get("authority_pins", {}).get(self.job.project)
                 require(result == "delegate" and (active == body["pin"] or
                         key in owner_ids(self.config, "delegation_history")),
-                        "delegation absent from owner configuration")
+                        "delegation absent from owner configuration for event " + key)
             else:
                 require(result == "request", "missing authority")
                 self.pending[job] = event
@@ -558,15 +568,30 @@ def capture(book, carried):
     with register(book.job, validate=True) as reg:
         require(book.chain == effective(reg, book.task), "effective contract changed")
         proposals = []
+        edges = {}
+        for edge in tracked["links"]:
+            for end in ("left", "right"):
+                edges.setdefault(edge[end], []).append(edge)
+        pending = reg.pending.get(book.job.job_id)
+        requested = {m["id"]: m for m in members(pending["proposal"])} if pending else {}
+        reports = {}
         for ref in sorted(set(tracked["reports"]).intersection(carried)):
             path = ref.split("#")[0]
             token = book.complete[path[:-3] + ".brief.md"]["identity"]
             key = identity([reg.project, book.job.job_id, ref, token])
             ids.append(key)
             decision = book.snapshot.get(book.folder + "decision.md")
+            if path not in reports:
+                reports[path] = (digest(book.snapshot[path]),
+                                 digest(source(book.job, path[:-3] + ".brief.md")))
+            reg.locations[key] = ref
+            links = edges.get(ref, [])
+            # Preserve exact proposals across an upgrade during approval or publication.
+            previous = reg.items.get(key) or requested.get(key)
+            if previous and previous["links"] == tracked["links"]:
+                links = previous["links"]
             proposal = dict(action="defer", task=book.task, id=key, ref=ref, generation=token,
-                            sha256=digest(book.snapshot[path]), links=tracked["links"],
-                            brief_sha256=digest(source(book.job, path[:-3] + ".brief.md")),
+                            sha256=reports[path][0], links=links, brief_sha256=reports[path][1],
                             reason="unresolved final finding",
                             decision_sha256=digest(decision) if decision else None)
             if key in reg.items:
@@ -617,9 +642,10 @@ def run(args, out):
         with register(job, args.recover, validate=True) as reg:
             require(not args.at or args.show, "--at requires --show")
             if args.at:
-                result = dict(handoff=reg.at(args.at, job.job_id))
+                result = dict(handoff=reg.located(reg.at(args.at, job.job_id)))
             elif writer is not None:
                 p = load(args.apply.encode())
+                require(not re.search(r"[\ud800-\udfff]", encode(p)), "unpaired surrogate in proposal")
                 require(isinstance(p, dict) and p.get("action") in
                         ("severity", "withdraw", "close", "reopen", "assign", "amend")
                         and "additional" not in p, "expected a supported project action")
@@ -648,7 +674,7 @@ def run(args, out):
                 rules = frontmatter.parse_document(read(reg.fd, "project.md")).get("authority", [])
                 result = dict(authority=rules, authority_sha256=identity(rules),
                               obligations=reg.items, decisions=reg.events, pending=reg.pending,
-                              handoff=reg.relevant(), unassigned=unassigned(reg.items))
+                              handoff=reg.located(reg.relevant()), unassigned=unassigned(reg.items))
         print(encode(result), file=out)
     except OSError as error:
         raise HarnessError("project unavailable: " + error.strerror)
@@ -731,7 +757,7 @@ def dispatch(job, brief):
 
 def boundary(book):
     from . import lifecycle
-    with register(book.job) as reg:
+    with register(book.job, validate=True) as reg:
         pending = reg.pending.get(book.job.job_id)
         if pending:
             if pending["proposal"]["action"] != "defer" or not approved(reg.config, pending["id"]):
