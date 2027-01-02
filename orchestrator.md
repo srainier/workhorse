@@ -387,6 +387,11 @@ boundary as unknown even after a pause. Use wait then ready around explicit
 idle waits without runs.
 
 Before each dispatch record launch --brief JOB-RELATIVE-PATH --source cli|native.
+For native runs, capture the returned run token and identity with the
+native result at dispatch. When given a sanitized usage export, associate
+each result with this run token and the original job and brief. Never
+look up an old result by the current path. If timing failed, retain the
+identity read at dispatch or leave it unknown. Use import-usage per §19.2.
 Use the returned random run token for complete --run TOKEN on first observed
 terminal result, interrupt --run TOKEN on uncertain or refused dispatch or
 interruption. Preserve token and original and superseded paths in job.md.
@@ -581,7 +586,15 @@ checks, apply review-route, record the result, archive, advance and publish.
 A wait string means wait. Check job.md after transitions. Stop on halt,
 error or conflict. Use --interrupt IDENTITY only for a confirmed stopped
 native run missing its output. Replay interrupted archiving before resume.
-See spec §16 for recovery, findings and owner-supplied usage import.
+See spec §19 for recovery, findings and owner-supplied usage import.
+For identified jobs on explicit owner resume use book --resume instead
+of editing job.md. Let book recover pending retry and reset intents first.
+A returned revision after a failed check needs a new worker, even when
+no reviews ran. At a verification halt the owner can increase max_rounds
+or reset. Preserve job evidence. Never fix outputs by hand. Changes to
+reviewer name, type, focus or schedule require an owner reset. Re-resolve
+provider settings on new dispatches. If a prepared native peer is missing
+an output, establish whether it is running before classifying it.
 Continue to use §2 checkpoints after each change, even blocked verification,
 with the existing completion check. Do not pause the clock for checkpoint.
 Keep the manual procedure for historical jobs and owner interventions.

@@ -3,7 +3,7 @@ status: complete                 # complete | halt
 promoted: []                     # distinct local M/L IDs
 resolved: []                     # prior own verified citations
 continued: []                    # [{prior: "tasks/.../reviews/api.md#H1", current: H2}]
-duplicate_links: []              # earlier rounds only, see spec §16
+duplicate_links: []              # earlier rounds only, see spec §19
 halt_reason: null                # plan-flaw | blocked | needs-human (only when halting)
 reviewer: review
 focus: General correctness and quality

@@ -58,7 +58,7 @@ why. Before you continue:
 
 ## Check evidence
 
-Always include checks per spec §16, including on halt. Use [] only if no
+Always include checks per spec §19, including on halt. Use [] only if no
 check applies. Record each command once, its actual revision (including
 dirty and multi-workspace inputs), outcome and sanitized evidence. Report
 failures as failed even if other checks could not run. Do not assert

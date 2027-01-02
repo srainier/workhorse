@@ -100,4 +100,4 @@ even on halt. Treat verification.json beside work.md as launcher evidence
 for the configured artifact only. Check input digests before relying on it.
 Never edit it, usage.json or timing.json. Do not invoke bookkeeping commands
 from runs. Independent reviewers must avoid peer reports this round and
-the findings command. See spec §16 for citation and continuation formats.
+the findings command. See spec §19 for citation and continuation formats.

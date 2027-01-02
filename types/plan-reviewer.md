@@ -80,5 +80,5 @@ Expand beyond the diff for changes to interfaces, ownership, units, schemas,
 security, dependencies, shared controls, configuration or unexpected behavior.
 For each prior open tracked finding this attempt, list its full citation in
 resolved only after independent verification, or re-report and cite it in
-continued (spec §16). Explain promotions and links. Link only earlier
+continued (spec §19). Explain promotions and links. Link only earlier
 rounds, preserving both citations and every individual obligation.

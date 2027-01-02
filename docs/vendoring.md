@@ -253,8 +253,13 @@ elapsed time. Leave old records alone and never backfill from provider times.
 
 Pin the full runtime and upgrade overrides to role version 3, or keep
 built-in roles and use role_models alone. Configure verification in project.md
-as in spec §16. Keep sanitized native import files outside Git and copy into
+as in spec §19. Keep sanitized native import files outside Git and copy into
 the data root only while importing. Remove the staging copy before checkpoint.
 After book or import-usage use the same authorized checkpoint and completion
 check, including retry of a failed push. Brief identities, verification.json
 and usage.json travel with the job. No synthetic timing pause on save.
+
+Runner-installed suites live outside the snapshot. Provision them separately
+on each trusted runner. Missing or denied suites remain blocked. Do not
+change sandbox permissions to run a job-provided script. Use the ordinary
+checkpoint after each recovery, verification or usage transition.
