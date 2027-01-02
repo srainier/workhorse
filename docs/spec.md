@@ -2287,3 +2287,11 @@ jobs or owners. Return unassigned IDs with gate results. An amendment with
 replace_checks true requires explicit owner authorization and a nonempty
 replacement required schedule. Its new pins supersede earlier required
 schedule pins only. Keep all prior amendment history and work rechecks.
+
+New histories also install project-history.md containing the permanent
+project namespace. Include it in checkpoint. Its presence without the
+registers signals loss, including amendment-only projects. Recovery may
+finish its installation after validating the journal. A missing marker on
+an older, otherwise consistent history is installed on the next write.
+Read-only paths never install one. For large inventories, --show --at ID
+resolves only the applicable handoff at that exact recorded head.
