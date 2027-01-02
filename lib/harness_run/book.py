@@ -7,7 +7,7 @@ import secrets
 from types import SimpleNamespace
 
 from . import files, frontmatter, fsafe, lifecycle, locations, outputs, resolve, routing, timing
-from . import usage, verification, snapshots
+from . import usage, verification, snapshots, project
 from .audit import Audit
 from .errors import HarnessError
 from .evidence import (InvalidReport, directory, document, encode, findings, inspect_task,
@@ -606,6 +606,8 @@ class Book:
                       rounds=self.row["round"], runs=runs, carried_findings=sorted(carried),
                       finished=prior["finished"] if prior else now())
         require(not self.audit.errors, "invalid existing record")
+        if status == "done":
+            record["obligations"], record["handoff"] = project.capture(self, carried)
         if status == "done" and self.task == "000-plan":
             routing.check_copies(self.job.path)
             draft = self.base + "output/"

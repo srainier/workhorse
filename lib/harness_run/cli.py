@@ -195,6 +195,8 @@ def build_parser():
     from . import audit, routing
     from . import book
     book.register(commands)
+    from . import project
+    project.parser(commands)
     route = commands.add_parser("review-route", help="apply the review decision table")
     route.add_argument("--round", required=True, type=int)
     route.add_argument("--max-rounds", required=True, type=int)

@@ -91,6 +91,8 @@ class StageTwo(support.RootCase):
         self.call("audit", fail=True)
 
     def test_links(self):
+        self.project(authority=[dict(action="defer", job=self.rootdir.name, task=self.task_id,
+                                     severity="H", mode="delegate")])
         self.task(reviewers=self.roles, max_rounds=1)
         self.report()
         self.book()
