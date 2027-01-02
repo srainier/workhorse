@@ -798,13 +798,35 @@ class LiveReview(lifecyclesupport.LifecycleCase):
         from unittest.mock import patch
         from harness_run import cli, lifecycle
         brief = self.brief(identity="a" * 32)
-        prepare = lifecycle.Supervisor.prepare
-        def race(supervisor):
-            prepare(supervisor)
+        prepare = lifecycle.launch.prepare
+        def race(*args, **kw):
+            plan = prepare(*args, **kw)
             self.request_amendment()
+            return plan
         output = io.StringIO()
-        with patch.object(lifecycle.Supervisor, "prepare", race):
+        with patch.object(lifecycle.launch, "prepare", race):
             status = cli.main(["start", "--data-root", self.root, "--no-path-lookup", brief],
                               output, output)
         self.assertNotEqual(status, 0)
         self.assertIn("pending owner decision", output.getvalue())
+
+    def test_contention_does_not_consume_brief(self):
+        import io
+        from unittest.mock import patch
+        from harness_run import cli, project
+        brief = self.brief(identity="a" * 32)
+        dispatch = project.dispatch
+        for blocked in (1, 2):
+            calls = []
+            def busy(job, fields):
+                calls.append(job)
+                if len(calls) == blocked:
+                    raise project.Busy("project busy, retry the same command")
+                dispatch(job, fields)
+            output = io.StringIO()
+            with patch.object(project, "dispatch", busy):
+                status = cli.main(["start", "--data-root", self.root, "--no-path-lookup", brief],
+                                  output, output)
+            self.assertNotEqual(status, 0)
+            self.assertIn("project busy", output.getvalue())
+            self.assertFalse((Path(brief).parent / "work.cli").exists())
