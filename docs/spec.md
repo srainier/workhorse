@@ -2296,3 +2296,31 @@ finish its installation after validating the journal. A missing marker on
 an older, otherwise consistent history is installed on the next write.
 Read-only paths never install one. For large inventories, --show --at ID
 resolves only the applicable handoff at that exact recorded head.
+
+### 20.7 Record compatibility, dispatch and checkpoint integrity
+
+Require both obligations and handoff on records bearing project_version
+or either project field. Neither a run identity nor carried findings
+identify a Stage 3 record. Earlier completed tasks and rejected attempts
+without these markers remain local evidence. No backfill. Read a published
+record with exactly one additional link only when that link is the matching
+same-directory installation temporary (§19). Read-only commands leave it
+alone. Replay of the publishing book transition removes the temporary only
+when the record agrees. Refuse unrelated links.
+
+New carries retain incident duplicate edges per citation, including both
+endpoints. Preserve previously stored wider link inventories on replay.
+Compact references include original ref, generation, report digest and
+the resolved report location at preparation. Resolve by generation again
+after resets. Never substitute a new report at the old path. For large
+sets the orchestrator supplies the applicable --show --at handoff to each
+role before launch, without exposing current peer findings. Render JSON
+backspace and form feed safely in frontmatter. Reject unpaired surrogates
+before requesting or recording authority.
+
+Serialize final CLI dispatch validation and live reservation with the
+job tasks lock, releasing before execution. Contention at either check
+leaves the brief unconsumed. A checkpoint must refuse ignored evidence
+in cited jobs even outside the selected set, and ignored machine records
+in selected jobs. Never force-add ignored paths. Unrelated ignored caches
+in uncited jobs still follow the partial checkpoint policy.
