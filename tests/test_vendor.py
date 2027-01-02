@@ -533,6 +533,15 @@ verification:
         self.assertEqual(state["decisions"][0], change)
         self.assertFalse((clone / "unfinished").exists())
 
+    def test_ignored_task_evidence_blocks_push(self):
+        task = self.job_path / "tasks/001-test"
+        task.mkdir(parents=True)
+        (task / "result.csv").write_text("evidence")
+        before = self.git("rev-parse", "HEAD")
+        self.assertNotIn("verified remote", self.save("ignored job evidence"))
+        self.assertEqual(before, self.git("rev-parse", "HEAD"))
+        self.assertFalse(vendor.git(self.remote, "branch", "--list", "job-demo"))
+
     def test_joint_checkpoint_and_deletion(self):
         import json
         from harness_run.project import identity
@@ -560,6 +569,10 @@ verification:
                                      config.parent, "--apply", json.dumps(proposal)])
         self.save("include-job")
         self.cmd.extend(["--include-job", other])
+        ignored = other / "extra.csv"
+        ignored.touch()
+        self.save("ignored job evidence")
+        ignored.unlink()
         project.write_text(project.read_text() + "\nowner edit\n")
         self.git("check-ignore", "-q", "x.csv")
         (self.repo / ".gitignore").write_text("decisions.md\n")
@@ -570,6 +583,10 @@ verification:
         self.assertNotIn("harness/projects/demo/project.md", committed)
         for path in (self.job_path, other):
             self.assertIn(str((path / "job.md").relative_to(self.repo)), committed)
+        self.cmd = self.cmd[:-2]
+        ignored.touch()
+        self.assertNotIn("verified remote", self.save("ignored job evidence"))
+        ignored.unlink()
         for name in ("decisions.md", "obligations.md", "project-history.md"):
             (self.project / name).unlink()
         self.save("refusing to delete")

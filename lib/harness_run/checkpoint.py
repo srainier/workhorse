@@ -105,6 +105,26 @@ def destination(repo, branch):
     return urls[0]
 
 
+def check_job_evidence(repo, project_dir, selected, cited):
+    # git status omits ignored files. A clean cited job can still depend
+    # on a report that would disappear in a fresh clone.
+    for name in sorted(selected | cited):
+        relative = str((project_dir / "jobs" / name).relative_to(repo))
+        ignored = git(repo, "ls-files", "--others", "--ignored", "--exclude-standard",
+                      "-z", "--", relative)
+        for path in ignored.split("\0"):
+            if not path:
+                continue
+            suffix = path[len(relative) + 1:]
+            if (name in cited or suffix.startswith("tasks/") or
+                    suffix.endswith((".md", ".json", ".jsonl"))):
+                raise HarnessError("ignored job evidence: %r" % path)
+        if name not in selected and (
+                not git(repo, "ls-files", "--", relative) or
+                git(repo, "status", "--porcelain", "--untracked-files=all", "--", relative)):
+            raise HarnessError("checkpoint referenced job first or pass --include-job " + relative)
+
+
 def save(args, out):
     snapshot = Path(locations.HARNESS_REPO)
     if not locations.vendored_snapshot(snapshot):
@@ -159,11 +179,7 @@ def save(args, out):
             raise HarnessError("refusing to delete committed project registers")
         cited = {e["job"] for e in ledger.events if e["result"] in ("owner", "delegate")
                  and e["proposal"]["action"] in ("defer", "amend", "close")}
-        for name in cited - selected_jobs:
-            relative = str((project_dir / "jobs" / name).relative_to(repo))
-            if (not git(repo, "ls-files", "--", relative) or
-                    git(repo, "status", "--porcelain", "--untracked-files=all", "--", relative)):
-                raise HarnessError("checkpoint referenced job first or pass --include-job " + relative)
+        check_job_evidence(repo, project_dir, selected_jobs, cited)
         if ledger.raw and git(repo, "ls-files", "--others", "--ignored", "--exclude-standard",
                               "--", *history):
             raise HarnessError("ignored project history")
@@ -185,6 +201,7 @@ def save(args, out):
                                            "Inspect git show and fix the hook and commit before "
                                            "removing %s" % (name, committed, warning))
         branch_check(repo, branch)
+        check_job_evidence(repo, project_dir, selected_jobs, cited)
         remaining, omitted = inspect(repo, paths)
         if remaining:
             raise HarnessError("changes remain after commit, checkpoint incomplete")
@@ -200,6 +217,7 @@ def save(args, out):
         branch_check(repo, branch)
         git(repo, "config", "--local", "branch.%s.remote" % branch, "origin")
         git(repo, "config", "--local", "branch.%s.merge" % branch, ref)
+        check_job_evidence(repo, project_dir, selected_jobs, cited)
         remaining, omitted = inspect(repo, paths)
         if git(repo, "rev-parse", "HEAD") != head or remaining:
             raise HarnessError("checkout changed during push")
