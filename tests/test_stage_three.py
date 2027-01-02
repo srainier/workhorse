@@ -108,6 +108,37 @@ class Project(support.RootCase):
         os.link(record, self.base / "other")
         self.call("project", "--show", fail=True)
 
+    def test_reviewer_record_is_not_an_installation(self):
+        import os
+        from harness_run import locations, project
+        path = self.folder / "reviews/record.md"
+        self.write(path, "review")
+        os.link(path, path.with_name(".record.md.tmp-123456789abc"))
+        job = locations.locate_job(self.root, self.job)
+        with self.assertRaisesRegex(support.HarnessError, "unsafe project evidence"):
+            project.source(job, str(path.relative_to(self.rootdir)))
+
+    def test_project_moved_during_publication(self):
+        from unittest.mock import patch
+        from harness_run import locations, project
+        self.owner([self.rule("amend")])
+        job = locations.locate_job(self.root, self.job)
+        directory = Path(self.project_dir)
+        put = project.put
+
+        def move(fd, name, *args):
+            if name == project.LOG:
+                directory.rename(directory.with_name("moved"))
+                directory.mkdir()
+            put(fd, name, *args)
+
+        with project.register(job) as reg:
+            change = self.amendment()
+            project.prepare_amendment(job, change)
+            with patch.object(project, "put", move):
+                with self.assertRaisesRegex(support.HarnessError, "project moved"):
+                    reg.submit(change)
+
     def test_missing(self):
         ref = self.defer(True)
         state = self.show()

@@ -55,14 +55,16 @@ def source(job, path):
     parts = path.split("/")
     fd = fsafe.open_beneath(job.projects_root, [job.project, "jobs", job.job_id, *parts[:-1]])
     try:
-        data = read(fd, parts[-1])
+        task_record = (len(parts) == 3 and parts[0] == "tasks" and
+                       locations.TASK_ID.fullmatch(parts[1]) and parts[2] == "record.md")
+        data = read(fd, parts[-1], task_record=task_record)
         require(data is not None, "missing project citation")
         return data
     finally:
         os.close(fd)
 
 
-def read(fd, name):
+def read(fd, name, *, task_record=False):
     data, error = fsafe.read_at(fd, name, files.MAX_FILE_BYTES)
     if error == "missing":
         return None
@@ -71,8 +73,8 @@ def read(fd, name):
     if st.st_nlink != 1:
         # A concurrent book may have linked a complete record but not yet
         # removed its temporary. Only book may finish that publication.
-        require(name == "record.md" and (installation_link(fd, name, st)
-                or single_again(fd, name, st)), "unsafe project evidence " + name)
+        require(task_record and (installation_link(fd, name, st) or single_again(fd, name, st)),
+                "unsafe project evidence " + name)
     return data
 
 
@@ -517,6 +519,8 @@ class Register:
         put(self.fd, LOG, journal, self.raw)
         self.install_witness()
         put(self.fd, VIEW, view, self.view)
+        require(os.path.samestat(os.fstat(self.fd), os.stat(self.job.project_dir,
+                follow_symlinks=False)), "project moved during publication, reconcile both trees")
         self.raw, self.view = journal, view
         if event["result"] == "request":
             raise NeedsOwner("owner approval required " + event["id"])
