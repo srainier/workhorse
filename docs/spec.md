@@ -2230,3 +2230,18 @@ before preparing fresh work. Preserve workspace changes. Each new brief
 carries the ordered changes. Require exact applied_amendments ID list on
 completed work, passing named checks, normal independent reviews and
 verification. Worker checks remain claims. Audit uses the same contract.
+
+### 20.5 Consistency at transition boundaries
+
+Pin the project's required verification entries with each amendment.
+Do not drop or replace them on reissue. Allow additional required checks.
+An amended work brief and its final verification history must cover those
+entries. Supplementary named work rechecks remain claims. Never execute
+a command from an amendment. Recheck the pinned project and task inputs
+at dispatch and at completion. Gate and audit verify source brief, report,
+applicable decider report and closure observation hashes, including reset
+archives. Gate also compares recorded source obligation IDs in completed
+and archived task records against the register so losing both files while
+retaining job records fails closed. Checkpoint must refuse unsaved changes
+to another job cited by a project decision. Keep the project lock local to
+inspection and local commit, releasing it before network access.
