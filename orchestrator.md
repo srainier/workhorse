@@ -840,7 +840,9 @@ risk IDs, citations and conditions in plans and handoff.md. Use book
 briefs and the original tasks with their ordered amendments. Never
 consult peer results during independent review. Recheck --gate on the
 exact permanent milestone before reporting eligibility. Never deploy.
-Only the owner sets authority pins and owner_approval. Stop dispatch
+For large inventories use project --show --at with the brief snapshot ID.
+Only the owner sets pins, retained approvals, withdrawals and historical
+delegation IDs. Preserve owner records as described in docs/project.md. Stop dispatch
 on a pending request or urgent amendment. Drain every launch, record
 actual timing observations and wait for an explicit owner resume. Confirm
 stopped native identities before --interrupt. Use --recover only for

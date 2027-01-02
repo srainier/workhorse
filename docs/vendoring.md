@@ -269,8 +269,17 @@ checkpoint after each recovery, verification or usage transition.
 Follow [the migration guide](project.md) and upgrade the whole snapshot.
 Use role version 4 or model-only role_models. The owner separately commits
 reviewed rules and pins. Remove temporary approval before checkpoint.
-Both project registers travel with each checkpoint, including amendments
-in decisions.md. Commit every referenced source job on this branch before
-switching jobs. After restoration compare ledger heads, run audit on each
+The two project registers, project-history.md and referenced decision
+archive pages travel with each checkpoint. When two cited jobs have
+unsaved work on the same project branch, select both explicitly.
+
+```sh
+workhorse/bin/harness-run checkpoint --job "$job_dir" --include-job "$other_job_dir" --branch "$job_branch" --push
+```
+
+Repeat --include-job for additional matching job directories. Omit --push
+for local policy. Requests and withdrawals alone do not require saving
+the other job. Keep the owner approval history in config.md and commit
+that configuration separately before moving to another clone. After restoration compare ledger heads, run audit on each
 referenced job and project --show before resuming. Restore missing source
 history before using any gate. Git divergence requires owner reconciliation.

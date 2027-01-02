@@ -35,7 +35,8 @@ Use stable job directory IDs. Compare the whole list with --show and have
 the owner copy authority_sha256 into data-root config.md as
 `authority_pins: {demo: "HEX"}`. Each match counts, even identical rules.
 Only one matching delegate with a current pin suffices. For severity
-changes the scope is the old severity and originating task. Assignment
+changes the scope is the old severity and originating job and task.
+A request from any other job requires owner approval. Assignment
 (including removal of a milestone), closing and reopening always require
 the owner. Treat broad amend delegation as permission to change substantive
 instructions, including urgent interruptions, within the matching tasks.
@@ -44,13 +45,25 @@ Inspect pending under the requesting job ID, source evidence and exact
 effect. For one approval the owner sets `owner_approval: "REQUEST_ID"`
 in config.md. Repeat the same --apply command, or for book-generated
 deferrals run book --resume with the original flags at owner request.
-Remove the approval. A new request requires a fresh approval. To decline
-or replace a stale request, use the following command with the actual ID.
+Retain each approved ID in the owner_approvals list in config.md before
+removing owner_approval. Replay checks this owner-controlled evidence.
+An owner can instead append the exact request directly to owner_approvals.
+Keep IDs as quoted strings. Do not grant old requests on import without
+inspecting their scope and source records. Before rotating authority_pins,
+preserve the IDs of previously approved delegate events (not rule digests)
+in delegation_history. Replay will refuse historical delegation without
+the live pin or those exact event IDs.
+
+To decline or replace a stale request, the owner first records the request
+ID in the permanent owner_withdrawals list in config.md. Then run
 
 ```sh
-bin/harness-run project --job "$job" --data-root "$root" --apply '{"action":"withdraw","request":"REQUEST_ID"}'
+bin/harness-run project --job "$job" --data-root "$root" --apply '{"action":"withdraw","request":"REQUEST_ID","reason":"declined by owner"}'
 ```
 
+A pending reopen blocks the named gates. Under contention, retry after
+rereading the register. Missing authority halts a running job for the
+owner. After resolving a project request, resume only on owner request.
 Withdrawal records abandonment. It cannot authorize the original action.
 Do not grant orchestrators write access to config.md. Use a regular
 unlinked configuration file for authorization. Codex sandbox isolation
@@ -82,12 +95,15 @@ Use the current revision for previous on every change.
 Assignment replaces the whole target list. Reserve future jobs before
 planning. Keep IDs on display renames. Replace cancelled targets by an
 owner-approved assignment. Empty lists are partial assignments and leave
-the risk open. Use --show handoff for current context and record.md for
+the risk open. Missing jobs, milestones or owner appear as unassigned in
+show, audit and gate results. An unused slug can still return eligible.
+Use --show handoff for current context and record.md for
 completion snapshots. Carry that context into the project handoff and plan.
 Existing briefs are snapshots. Reconcile late assignments at the next
 brief, or halt for an urgent amendment. For closure run --apply against
 the assigned verification job after independent review and task completion.
-Its approving reviewer must explain the observation and include
+A plan review cannot close an obligation. Resolve any carried high or
+critical peer disagreement first. Its approving reviewer must explain the observation and include
 `verified: {"ID":"REV"}` for the exact revision in its brief. The owner
 judges sufficiency of that observation. Work reports cannot supply it.
 
@@ -108,13 +124,39 @@ confirmed stopped native runs lacking output. Wait out live CLI locks.
 Run book again after reset. Preserve workspace changes and archived attempts.
 Return applied_amendments in order plus passing checks for every name.
 Installed verification schedules and reviewer rosters still apply.
+To replace a pinned check, configure the new nonempty required schedule
+in project.md and propose another amendment with replace_checks set to
+true. This requires owner approval even under broad delegation. For an
+active task use the urgent procedure to invalidate old evidence. Earlier
+work rechecks still apply. A chain that reaches the 96 KiB amendment
+budget requires successor work.
 
 Project writers take a bounded local lock. On contention retry against
 fresh revisions. For an interrupted second write inspect both files then
 run `bin/harness-run project --job "$job" --data-root "$root" --recover`.
 It accepts only the immediate predecessor view or missing initial view.
 Repeat book after a partial finish. Restore corrupt or missing sources
-from trusted history. The 1 MiB file limit applies. Keep matching project
+from trusted history. Recovery recognizes only the launcher's matching
+temporary sibling for an interrupted first hard-link installation.
+
+A task's qualifying carries share one decision. Inspect each cited report
+and the original decision.md, whose digest is retained in the event.
+Briefs and handoff snapshots carry compact references. For larger sets
+use the recorded snapshot ID with this read-only command.
+
+```sh
+bin/harness-run project --job "$job" --data-root "$root" --show --at HEAD_ID
+```
+
+The 1 MiB per-file limit applies. The launcher rotates decisions.md into
+immutable decisions-HEX.md pages before replacing the active page.
+Preserve the entire chain, project-history.md namespace witness and
+obligations.md. Large obligation views contain a count and digest, with
+the full inventory available through --show. A single event must fit one
+page. Plan an owner-supervised migration before reaching 1024 pages.
+Keep prose from an older decisions.md or obligations.md under a different
+name, preserving the original bytes. Never rename actual machine history
+to bypass validation. Keep matching project
 and job histories together across clones. Never resolve divergence by
 choosing the most recent file timestamp.
 

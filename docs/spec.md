@@ -610,7 +610,7 @@ interactive use. Subcommands:
 | `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed, interrupted, not started or an anomaly, and none running; 2: any still running; 3: nothing reported (§8.5). Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
 | `check-sandbox [--data-root <path>] [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable or, after `realpath`, not inside a directory listed in `config.md` `allowed_workspace_roots` (§9.6; the list is read only when `--writable` is given). Changes no existing file; where it can create files (the failing case), it creates probe files and removes them at once. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
-| `checkpoint --job <dir> --branch <branch> [--push]` | Vendored only. Require the branch recorded in job.md and the policy in HARNESS.md. Commit only this job, its project context/, decisions.md, obligations.md and handoff.md. Refuse embedded Git repos. Report outside changes and ignored state with exit 4 after saving. With explicit authorization, publish the pinned commit to the same non-default branch on origin and verify its ref. Refuse an unknown remote HEAD. | Claude orchestrator (§3) |
+| `checkpoint --job <dir> --branch <branch> [--push]` | Vendored only. Require the branch recorded in job.md and the policy in HARNESS.md. Commit the selected jobs and project evidence per §20.6. Refuse embedded Git repos. Report outside changes and ignored state with exit 4 after saving. With explicit authorization, publish the pinned commit to the same non-default branch on origin and verify its ref. Refuse an unknown remote HEAD. | Claude orchestrator (§3) |
 | `init [--data-root <path>]` | Creates a data root (§3) including `config.md` and `projects/AGENTS.md`; never overwrites. | run by the user in an ordinary terminal |
 
 For `start` and `run`, `--data-root` must come right after the subcommand, exactly once; a
@@ -2183,12 +2183,13 @@ authority_pins (project name to --show authority_sha256) after comparing
 the entire displayed authority list. Review --show and set owner_approval
 to the exact pending event ID in config.md, then repeat the operation. Retain the approved request in owner_approvals before clearing the active approval.
 Changing rules invalidates approval. A changed proposal needs a new
-request. Use --apply '{"action":"withdraw","request":"ID"}' to abandon
+request. Use --apply '{"action":"withdraw","request":"ID","reason":"declined"}' to abandon
 a pending request. Withdrawal never grants authority. Record rule set,
 ruling, rationale and evidence even on replayable operations. Only owner
 may edit configuration. Models cannot grant permission in reports or
-briefs. This assumes trusted launcher, orchestrator, owner configuration
-and machine evidence protected from arbitrary writes. Hashes detect
+briefs. Replay checks owner configuration outside the project tree (§20.6).
+Native runs can alter project evidence. Protect configuration and compare
+with trusted history to detect wider tampering or rollback. Hashes detect
 inconsistency, do not authenticate people. No execution grants follow.
 
 ### 20.3 Risks and gates
