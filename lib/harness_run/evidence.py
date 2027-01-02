@@ -101,6 +101,7 @@ def checks(fields):
                 and row["outcome"] in ("passed", "failed", "blocked", "unrun")
                 and re.fullmatch(r"work\.md|output/[A-Za-z0-9_][\w.-]*", row["evidence"]),
                 "invalid or duplicate check")
+        require(not frontmatter._FORBIDDEN.search(encode(row)), "forbidden character in check")
         document({"check": row}, "")
         seen.add((row.get("workspace"), row["command"]))
     return rows

@@ -532,3 +532,44 @@ verification:
         self.assertEqual(state["obligations"][item["id"]]["milestones"], ["release"])
         self.assertEqual(state["decisions"][0], change)
         self.assertFalse((clone / "unfinished").exists())
+
+    def test_joint_checkpoint_and_deletion(self):
+        import json
+        from harness_run.project import identity
+        rules = [dict(job="*", task="001-api", severity="-", mode="delegate", action="amend")]
+        project = self.project / "project.md"
+        config = self.repo / "harness/config.md"
+        config.write_text(config.read_text().replace("vendored: true", "vendored: true\nauthority_pins: "
+                          + json.dumps(dict(demo=identity(rules)))))
+        project.write_text(project.read_text().replace("role_models: {}",
+                           "role_models: {}\nauthority: " + json.dumps(rules)))
+        self.git("add", "harness/config.md", "harness/projects/demo/project.md")
+        self.git("commit", "-qm", "owner pins")
+        other = self.job_path.parent / "other"
+        for job in (self.job_path, other):
+            task = job / "tasks/001-api"
+            task.mkdir(parents=True)
+            row = dict(id="001-api", status="pending")
+            (task / "task.md").write_text(support.document(dict(id="001-api", reviewers=[])))
+            (job / "job.md").write_text(support.document(dict(id=job.name, project="demo",
+                branch="job-demo", plan_imported=True, tasks=[row], status="running")))
+            (job / "plan.md").write_text(support.document(dict(tasks=[row])))
+            proposal = dict(action="amend", task="001-api", reason="coverage", urgent=False,
+                            supersedes="old", replacement="new", rechecks=["api"], previous=None)
+            subprocess.check_output([self.cmd[0], "project", "--job", job, "--data-root",
+                                     config.parent, "--apply", json.dumps(proposal)])
+        self.save("include-job")
+        self.cmd.extend(["--include-job", other])
+        project.write_text(project.read_text() + "\nowner edit\n")
+        self.git("check-ignore", "-q", "x.csv")
+        (self.repo / ".gitignore").write_text("decisions.md\n")
+        self.save("ignored project history")
+        (self.repo / ".gitignore").write_text("*.csv\n")
+        self.save("outside checkpoint")
+        committed = self.git("diff", "--name-only", "HEAD^", "HEAD").decode().splitlines()
+        self.assertNotIn("harness/projects/demo/project.md", committed)
+        for path in (self.job_path, other):
+            self.assertIn(str((path / "job.md").relative_to(self.repo)), committed)
+        for name in ("decisions.md", "obligations.md", "project-history.md"):
+            (self.project / name).unlink()
+        self.save("refusing to delete")

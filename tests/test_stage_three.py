@@ -217,6 +217,8 @@ class Project(support.RootCase):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             self.call("project", "--gate", "release", fail=True)
+            self.book(fail=True)
+            self.assertEqual(parse_document((self.rootdir / "job.md").read_bytes())["status"], "running")
         finally:
             os.close(fd)
         self.call("project", "--gate", "release")
@@ -310,10 +312,14 @@ class Project(support.RootCase):
                    type="worker", reviewers=[])))
         review, = self.book()
         self.assertIn(key, (self.rootdir / review).read_text())
-        self.review("api")
+        self.review("api", verified={key: self.show()["obligations"][key]["revision"]})
         self.book()
         self.assertIn(key, (self.base / "record.md").read_text())
         self.assertIn(key, (self.rootdir / self.book()[0]).read_text())
+        revision = self.show()["obligations"][key]["revision"]
+        self.apply(dict(action="close", id=key, previous=revision, reason="plan only",
+                        review=review[:-9] + ".md"), True)
+        self.assertFalse(self.show()["pending"])
 
 
     def test_required_schedule(self):
@@ -380,6 +386,235 @@ class Project(support.RootCase):
         self.assertEqual(len(self.show()["obligations"][key]["history"]), 2)
 
 
+    def test_forbidden_and_batch(self):
+        poison = "\u2028\u0085\u007f\ufeff\u009b\ufffe"
+        self.report()
+        self.book()
+        path = self.folder / "reviews/api.md"
+        n = 240
+        self.write(path, support.document(dict(status="complete", reviewer="api",
+                   verdict="changes", findings={"high": n}),
+                   "\n".join("### H%d [high] finding" % i for i in range(1, n+1))))
+        self.book()
+        rulings = [dict(action="carry", reason="supported " + poison,
+                   finding=str(path.relative_to(self.rootdir)) + "#H%d" % i) for i in range(1, n+1)]
+        self.write(self.folder / "decision.md", support.document(dict(status="complete",
+                   decision="proceed", rulings=rulings)))
+        self.book(fail=True)
+        self.assertEqual(parse_document((self.rootdir / "job.md").read_bytes())["halt"]["reason"],
+                         "needs-human")
+        self.owner(approval=self.show()["pending"][self.rootdir.name]["id"])
+        self.book("--resume")
+        self.assertEqual(self.book(), "done")
+        self.assertEqual(len(self.show()["obligations"]), n)
+        self.assertEqual(len(self.show()["decisions"]), 2)
+        self.new_job("other")
+        change = dict(self.amendment(), replacement=poison + " new")
+        self.approve(change)
+        self.assertEqual(self.book(), "halted")
+        brief, = self.book("--resume")
+        fields = parse_document((self.rootdir / brief).read_bytes())
+        self.assertEqual(fields["amendments"][0]["replacement"], change["replacement"])
+        head = fields["obligations"]["snapshot"]
+        self.assertEqual(len(self.call("project", "--show", "--at", head)["handoff"]), n)
+
+    def test_history_without_owner_trust(self):
+        self.owner([self.rule()])
+        self.defer()
+        key, = self.show()["unassigned"]
+        event = dict(action="assign", id=key, previous=self.show()["obligations"][key]["revision"],
+                     reason="owner", owner="Pat", condition="pass", jobs=["next"], milestones=[])
+        self.approve(event)
+        self.assertIn(key, self.call("project", "--gate", "release")["unassigned"])
+        self.assertIn(key, self.call("audit")["unassigned"])
+        # Keep a fully consistent chain and view, as a writer of projects/ could do.
+        config = Path(self.root) / "config.md"
+        fields = parse_document(config.read_bytes())
+        for missing in (dict(owner_approvals=[], owner_approval=None), dict(authority_pins={})):
+            config.write_text(support.document(dict(fields, **missing)))
+            self.call("project", "--show", fail=True)
+            self.call("project", "--gate", "release", fail=True)
+            self.call("audit", fail=True)
+
+    def test_origin_and_withdrawal(self):
+        self.owner([self.rule(), self.rule("severity", job="other", severity="H")])
+        self.defer()
+        key, = self.show()["unassigned"]
+        self.new_job("other")
+        self.apply(dict(action="severity", id=key, previous=self.show()["obligations"][key]["revision"],
+                   reason="smaller scope", severity="L"), True)
+        state = self.show()
+        self.assertEqual(state["obligations"][key]["severity"], "H")
+        self.apply(dict(action="withdraw", request=state["pending"]["other"]["id"],
+                        reason="hide"), True)
+
+    def test_interrupted_link_and_loss(self):
+        import os
+        self.owner([self.rule("amend")])
+        self.apply(self.amendment())
+        base = self.rootdir.parent.parent
+        for name in ("decisions.md", "obligations.md"):
+            peer = base / ("." + name + ".tmp-123456789abc")
+            os.link(base / name, peer)
+            self.call("project", "--show", fail=True)
+            self.call("project", "--recover")
+            self.assertFalse(peer.exists())
+        for name in ("decisions.md", "obligations.md"):
+            (base / name).unlink()
+        self.new_job("other")
+        self.call("project", "--show", fail=True)
+        self.call("audit", fail=True)
+        self.book(fail=True)
+
+    def test_archive(self):
+        self.owner([self.rule("amend", job="*")])
+        for i in range(14):
+            self.new_job("archive-%d" % i)
+            self.apply(dict(self.amendment(), replacement="a" * 80000))
+        self.assertEqual(len(self.show()["decisions"]), 14)
+        page, = self.rootdir.parent.parent.glob("decisions-*.md")
+        page.write_bytes(page.read_bytes() + b"!")
+        self.call("project", "--show", fail=True)
+
+    def test_invalid_observations(self):
+        from harness_run.project import verify_report
+        from harness_run.errors import HarnessError
+        p = dict(id="risk", previous="version")
+        good = dict(status="complete", verdict="approve", verified={"risk": "version"})
+        for change in (dict(status="halt"), dict(verdict="changes"), dict(verified={}),
+                       dict(verified={"risk": "old"})):
+            with self.assertRaises(HarnessError):
+                verify_report(support.document(dict(good, **change)).encode(), p)
+        self.owner([self.rule()])
+        self.defer()
+        key, = self.show()["unassigned"]
+        rev = self.approve(dict(action="assign", id=key, previous=self.show()["obligations"][key]["revision"],
+                           owner="Pat", jobs=["next"], milestones=["release"], reason="risk", condition="pass"))
+        self.new_job("next")
+        self.report()
+        review, = self.book()
+        self.review("api")
+        close = dict(action="close", id=key, previous=rev, review=review[:-9]+".md", reason="claim")
+        self.apply(close, True)
+        self.book()
+        self.call("audit")
+        self.apply(close, True)
+        self.assertFalse(self.show()["pending"])
+
+    def test_native_dispatch_and_open_clock(self):
+        self.owner([self.rule("amend")])
+        brief, = self.book()
+        token = parse_document((self.rootdir / brief).read_bytes())["identity"]
+        args = ("timing", "launch", "--source", "native", "--brief", brief)
+        launch = self.call(*args)
+        self.apply(self.amendment())
+        self.call("audit", fail=True)
+        self.assertIn("halt", self.book())
+        self.book("--resume", "--interrupt", token, fail=True)
+        self.call("timing", "interrupt", "--run", launch["run"])
+        self.call(*args, fail=True)
+        self.assertIn("reset", self.book("--resume", "--interrupt", token))
+
+    def test_native_pending(self):
+        brief, = self.book()
+        self.apply(self.amendment(), True)
+        self.call("timing", "launch", "--source", "native", "--brief", brief, fail=True)
+
+    def test_check_replacement(self):
+        rules = [self.rule("amend")]
+        self.owner(rules)
+        check = dict(id="api", phases=["review"], file="api.json", kind="json", seconds=3, required=True)
+        self.project(authority=rules, verification=[check])
+        first = self.apply(self.amendment())["id"]
+        self.project(authority=rules, verification=[dict(check, seconds=30)])
+        self.book(fail=True)
+        self.approve(dict(self.amendment(), previous=first, replace_checks=True))
+        self.assertIn("work.brief", self.book("--resume")[0])
+
+
+    def test_citation_hashes_and_generation(self):
+        self.owner([self.rule()])
+        self.defer()
+        for path in (self.folder / "decision.md", self.folder / "reviews/api.brief.md",
+                     self.folder / "reviews/api.md"):
+            data = path.read_bytes()
+            path.write_bytes(data + b"modified")
+            self.call("project", "--gate", "release", fail=True)
+            path.write_bytes(data)
+        brief = self.folder / "reviews/api.brief.md"
+        raw = parse_document(brief.read_bytes())
+        raw["identity"] = "f"*32
+        brief.write_text(support.document(raw))
+        self.call("project", "--show", fail=True)
+
+    def test_published_contract_and_plan_review(self):
+        self.owner([self.rule("amend")])
+        state = self.rootdir / "job.md"
+        state.write_text(state.read_text().replace("plan_imported: true", "plan_imported: false"))
+        output = self.rootdir / "tasks/000-plan/output"
+        self.write(output / "plan.md", "different")
+        self.write(output / "tasks/004-x.md", (self.base / "task.md").read_bytes())
+        self.apply(self.amendment(), True)
+        self.write(output / "plan.md", (self.rootdir / "plan.md").read_bytes())
+        self.apply(self.amendment())
+
+    def test_stale_scope_and_assignment(self):
+        self.owner([self.rule()])
+        self.defer()
+        key, = self.show()["unassigned"]
+        item = self.show()["obligations"][key]
+        assign = dict(action="assign", id=key, previous=item["revision"], owner="Pat",
+                      jobs=["next"], milestones=["release"], reason="owner", condition="pass")
+        first = self.approve(assign)
+        self.new_job("next")
+        self.report()
+        review, = self.book()
+        # Late reassignment cannot turn an old review into a verification.
+        latest = self.approve(dict(assign, previous=first, jobs=["next"], condition="more"))
+        self.review("api", verified={key: latest})
+        self.book("--resume")
+        self.call("audit")
+        close = dict(action="close", id=key, previous=latest, review=review[:-9]+".md", reason="claim")
+        self.apply(close, True)
+        self.assertFalse(self.show()["pending"])
+        from harness_run import locations, project
+        from harness_run.errors import HarnessError
+        with project.register(locations.locate_job(self.root, self.job)) as reg:
+            with self.assertRaisesRegex(HarnessError, "unassigned"):
+                reg.scope("stranger", dict(close, observation={}))
+
+
+    def test_earlier_review_and_unresolved_peer(self):
+        self.owner([self.rule(job="*")])
+        self.defer()
+        key, = self.show()["unassigned"]
+        rev = self.approve(dict(action="assign", id=key, previous=self.show()["obligations"][key]["revision"],
+                           owner="Pat", jobs=["next", "conflict"], milestones=["release"],
+                           reason="risk", condition="pass"))
+        for name in ("next", "conflict"):
+            self.new_job(name)
+            self.roles.append(dict(self.roles[0], name="peer"))
+            self.task(reviewers=self.roles, max_rounds=2 if name == "next" else 1)
+            self.report()
+            self.book()
+            review = self.review("api", verified={key: rev}).split("#")[0]
+            ref = self.review("peer", True)
+            self.book()
+            if name == "next":
+                self.folder = self.folder.parent / "02"
+                self.report()
+                self.book()
+                self.review("api")
+                self.review("peer", resolved=[ref])
+            else:
+                self.write(self.folder / "decision.md", support.document(dict(status="complete",
+                           decision="proceed", rulings=[dict(finding=ref, action="carry", reason="later")])))
+            self.assertIn("done", self.book())
+            self.call("audit")
+            self.apply(dict(action="close", id=key, previous=rev, review=review, reason="claim"), True)
+            self.assertFalse(self.show()["pending"])
+
+
 class LiveReview(lifecyclesupport.LifecycleCase):
     def test_urgent_cli_group(self):
         from harness_run.project import identity
@@ -421,3 +656,38 @@ class LiveReview(lifecyclesupport.LifecycleCase):
             self.finished(*paths)
         self.assertIn("reset", call(*book, "--resume"))
         self.assertTrue(list(Path(self.task_dir).glob("attempts.reset-*")))
+
+    def request_amendment(self):
+        root = Path(self.job)
+        row = dict(id="004-x", status="running", attempt=1, round=1)
+        self.write(root / "job.md", support.document(dict(status="running", plan_imported=True,
+                   tasks=[row], current_task="004-x")))
+        self.write(root / "plan.md", support.document(dict(tasks=[row])))
+        proposal = dict(action="amend", task="004-x", previous=None, urgent=True, reason="risk",
+                        supersedes="A", replacement="B", rechecks=["test"])
+        result = self.launcher("project", "--job", self.job, "--data-root", self.root,
+                               "--apply", json.dumps(proposal))
+        self.assertIn("owner approval required", result.stderr)
+
+    def test_cli_pending(self):
+        brief = self.brief(identity="a" * 32)
+        self.request_amendment()
+        result = self.start(brief)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("pending owner decision", result.stdout)
+
+    def test_second_dispatch(self):
+        import io
+        from unittest.mock import patch
+        from harness_run import cli, lifecycle
+        brief = self.brief(identity="a" * 32)
+        prepare = lifecycle.Supervisor.prepare
+        def race(supervisor):
+            prepare(supervisor)
+            self.request_amendment()
+        output = io.StringIO()
+        with patch.object(lifecycle.Supervisor, "prepare", race):
+            status = cli.main(["start", "--data-root", self.root, "--no-path-lookup", brief],
+                              output, output)
+        self.assertNotEqual(status, 0)
+        self.assertIn("pending owner decision", output.getvalue())

@@ -148,11 +148,12 @@ def save(args, out):
         raise HarnessError("review the unexpected checkpoint commit listed in %s before "
                            "retrying. Remove that marker only after correcting local history "
                            "or approving the commit" % warning)
-    from .project import register
-    with register(job) as ledger:
-        ledger.validate_sources()
+    from .project import MARKER, register
+    with register(job, validate=True) as ledger:
         history = paths[3:5] + [str((project_dir / page).relative_to(repo))
                                 for page in ledger.pages]
+        if ledger.marker:
+            history.append(str((project_dir / MARKER).relative_to(repo)))
         paths.extend(history[2:])
         if not ledger.raw and git(repo, "ls-tree", "--name-only", "HEAD", "--", *history):
             raise HarnessError("refusing to delete committed project registers")

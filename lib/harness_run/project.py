@@ -1,5 +1,6 @@
 """Project journal. Only this module publishes project evidence."""
 from contextlib import contextmanager
+import fcntl
 import hashlib
 import os
 import re
@@ -9,6 +10,7 @@ from . import files, frontmatter, fsafe, locations, snapshots, timing
 from .errors import HarnessError
 from .evidence import checks, document, encode, load, put, require
 
+MARKER = "project-history.md"
 LOG = "decisions.md"
 VIEW = "obligations.md"
 
@@ -119,13 +121,9 @@ def compact(items, head):
     # Never embed model-authored ruling prose or unbounded history in a launch.
     refs = {key: {k: item[k] for k in ("revision", "job", "ref", "severity", "condition")}
             for key, item in items.items()}
-    if len(document_size(refs)) > 32768:
+    if len(encode(refs).encode("ascii", "backslashreplace")) > 8192:
         return {"snapshot": head, "count": len(refs)}
     return refs
-
-
-def document_size(value):
-    return encode(value).encode("ascii", "backslashreplace")
 
 
 def covers(brief, p, reg):
@@ -151,7 +149,8 @@ class Register:
                     "replacement", "rechecks", "plan", "contract", "obsolete", "required"} and type(p["urgent"]) is bool
                     and p["replacement"].strip() and p["supersedes"].strip()
                     and isinstance(p["rechecks"], list) and p["rechecks"]
-                    and all(c.strip() for c in p["rechecks"]), "invalid amendment")
+                    and all(c.strip() and not frontmatter._FORBIDDEN.search(encode(c))
+                            for c in p["rechecks"]), "invalid amendment or recheck name")
             chain = self.changes.get((job, task), [])
             require(p["previous"] == (chain[-1]["id"] if chain else None), "stale amendment")
         else:
@@ -291,7 +290,11 @@ class Register:
                 for path in names([name, "tasks", task]):
                     if re.fullmatch(r"record(?:[.]reset-\d{8}-\d{4,6})?[.]md", path):
                         record = frontmatter.parse_document(source(job, "tasks/" + task + "/" + path))
-                        if record.get("project_version") or "handoff" in record:
+                        if (record.get("project_version") or "handoff" in record or
+                                (record.get("carried_findings") and any(
+                                    run.get("identity") for run in record.get("runs", []))
+                                 and any(ref.split("#")[-1][0] in "CH"
+                                         for ref in record["carried_findings"]))):
                             require("obligations" in record and "handoff" in record,
                                     "incomplete project record")
                         for key in record.get("obligations", []):
@@ -306,15 +309,16 @@ class Register:
         self.pages = []
         self.offset = 0
         if recover:
-            for name in (LOG, VIEW):
+            for name in (LOG, VIEW, MARKER):
                 recover_link(fd, name)
+        self.marker = read(fd, MARKER)
         self.raw = read(fd, LOG)
         self.view = read(fd, VIEW)
         self.items, self.pending, self.changes = {}, {}, {}
         self.events = []
         self.config = owner_config(job) if self.raw else {}
         if self.raw is None:
-            require(self.view is None, "missing decisions")
+            require(self.view is None and self.marker is None, "missing project decisions, restore registers")
             self.project = job.project + "/" + secrets.token_hex(16)
             return
         require(self.raw.startswith(b"# Decisions\n\n    "),
@@ -323,6 +327,7 @@ class Register:
         self.project = data["project"]
         require(re.fullmatch(re.escape(job.project) + "/[a-f0-9]{32}", self.project)
                 and data["events"], "wrong project history")
+        require(self.marker in (None, self.witness()), "wrong project namespace")
         blocks = [data["events"]]
         while data.get("archive"):
             key = data["archive"]
@@ -349,6 +354,16 @@ class Register:
             self.validate_sources()
             put(fd, VIEW, self.render(), self.view)
             self.view = self.render()
+
+        if recover and not self.marker:
+            self.install_witness()
+
+    def witness(self):
+        return markdown("Project history", self.project)
+
+    def install_witness(self):
+        put(self.fd, MARKER, self.witness(), self.marker)
+        self.marker = self.witness()
 
     def journal(self):
         data = dict(project=self.project, events=self.events[self.offset:])
@@ -426,6 +441,8 @@ class Register:
         event = dict(body, id=identity(body))
         self.replay(event)
         journal, view = self.journal(), self.render()
+        require(os.path.samestat(os.fstat(self.fd), os.stat(self.job.project_dir,
+                follow_symlinks=False)), "project moved")
         if len(journal) > files.MAX_FILE_BYTES and self.raw:
             require(len(self.pages) < 1023, "project archive limit")
             name = "decisions-" + digest(self.raw) + ".md"
@@ -438,6 +455,7 @@ class Register:
         require(os.path.samestat(os.fstat(self.fd), os.stat(self.job.project_dir,
                 follow_symlinks=False)), "project moved")
         put(self.fd, LOG, journal, self.raw)
+        self.install_witness()
         put(self.fd, VIEW, view, self.view)
         self.raw, self.view = journal, view
         if event["result"] == "request":
@@ -446,16 +464,40 @@ class Register:
 
 
 @contextmanager
-def register(job, recover=False):
+def register(job, recover=False, validate=False):
     fd = fsafe.open_beneath(job.projects_root, [job.project])
     try:
         try:
             timing.lock(fd)
         except BlockingIOError:
             raise Busy("project busy, retry the same command")
-        ledger = Register(job, fd, recover)
-        ledger.check_records()
-        yield ledger
+        # Validate immutable snapshots outside the lock, then check the exact
+        # head before using them. Retry if another local writer won the race.
+        for attempt in range(3):
+            ledger = Register(job, fd, recover)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            try:
+                ledger.check_records()
+                if validate:
+                    ledger.validate_sources()
+            except HarnessError as error:
+                failure = error
+            else:
+                failure = None
+            try:
+                timing.lock(fd)
+            except BlockingIOError:
+                raise Busy("project busy, retry the same command")
+            if (ledger.raw, ledger.view, ledger.marker) == tuple(read(fd, k) for k in (LOG, VIEW, MARKER)):
+                if failure:
+                    raise failure
+                if ledger.raw and ledger.config != owner_config(job):
+                    continue
+                require(os.path.samestat(os.fstat(fd), os.stat(job.project_dir, follow_symlinks=False)),
+                        "project moved")
+                yield ledger
+                return
+        raise Busy("project changed, retry the same command")
     except (KeyError, ValueError, IndexError, TypeError, AttributeError, RecursionError, OSError) as exc:
         raise HarnessError("invalid project input or history, check action fields and references: " + str(exc))
     finally:
@@ -474,16 +516,22 @@ def observe(job, p, reg):
     audit = Audit(job.path)
     audit.check()
     require(not audit.errors, "verification job failed audit")
+    require(isinstance(p.get("review"), str) and p["review"].startswith("tasks/")
+            and len(p["review"].split("/")) == 8, "expected a task review path")
     task = p["review"].split("/")[1]
     require(locations.TASK_ID.fullmatch(task) and task != "000-plan",
             "closure requires implementation review")
     record = audit.read("tasks/" + task + "/record.md")
     require(record and not any(ref.split("#")[-1][0] in "CH" for ref in record["carried_findings"]),
             "closure needs completed implementation without unresolved high or critical reports")
-    row, = [r for r in audit.read("job.md")["tasks"] if r["id"] == task and r["status"] == "done"]
-    brief, = [b for _, b, result in audit.inventory(task)
+    rows = [r for r in audit.read("job.md")["tasks"] if r["id"] == task and r["status"] == "done"]
+    require(len(rows) == 1, "closure requires a completed task")
+    row = rows[0]
+    candidates = [b for _, b, result in audit.inventory(task)
               if result == "succeeded" and b["run"] == "review" and b["output"] == p["review"]
               and (b["attempt"], b["round"]) == (row["attempt"], row["round"])]
+    require(len(candidates) == 1, "expected the final successful review of the completed task")
+    brief = candidates[0]
     data = audit.source(p["review"]).read_bytes()
     verify_report(data, p)
     require(covers(brief, p, reg),
@@ -496,8 +544,7 @@ def capture(book, carried):
     from .evidence import findings
     tracked = findings(book.audit, book.inventory)
     ids = []
-    with register(book.job) as reg:
-        reg.validate_sources()
+    with register(book.job, validate=True) as reg:
         require(book.chain == effective(reg, book.task), "effective contract changed")
         proposals = []
         for ref in sorted(set(tracked["reports"]).intersection(carried)):
@@ -556,9 +603,8 @@ def run(args, out):
         if args.apply is not None:
             writer = fsafe.open_beneath(job.projects_root, [job.project, "jobs", job.job_id, "tasks"])
             timing.lock(writer)
-        with register(job, args.recover) as reg:
+        with register(job, args.recover, validate=True) as reg:
             require(not args.at or args.show, "--at requires --show")
-            reg.validate_sources()
             if args.at:
                 result = dict(handoff=reg.at(args.at, job.job_id))
             elif writer is not None:
@@ -592,7 +638,7 @@ def run(args, out):
                 result = dict(authority=rules, authority_sha256=identity(rules),
                               obligations=reg.items, decisions=reg.events, pending=reg.pending,
                               handoff=reg.relevant(), unassigned=unassigned(reg.items))
-            print(encode(result), file=out)
+        print(encode(result), file=out)
     except OSError as error:
         raise HarnessError("project unavailable: " + error.strerror)
     finally:
@@ -615,7 +661,10 @@ def pins(job, task):
 
 def prepare_amendment(job, proposal):
     state = job.job_source("job.md").read_frontmatter()
-    row, = [r for r in state["tasks"] if r["id"] == proposal["task"]]
+    rows = [r for r in state["tasks"] if r["id"] == proposal.get("task")]
+    require(len(rows) == 1 and type(proposal.get("urgent")) is bool,
+            "amend requires a job task and boolean urgent")
+    row = rows[0]
     require(row["status"] == "pending" or (proposal["urgent"] is True and
             row["status"] == "running" and state["current_task"] == row["id"]),
             "amend pending tasks only or request urgent stop")
@@ -706,8 +755,7 @@ def boundary(book):
 
 def inspect(job):
     from .audit import Audit
-    with register(job) as reg:
-        reg.validate_sources()
+    with register(job, validate=True) as reg:
         audit = Audit(job.path)
         state = audit.read("job.md") or {}
         for row in state.get("tasks", []):
