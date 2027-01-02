@@ -67,6 +67,8 @@ class RootCase(unittest.TestCase):
         if rules is not None:
             self.project(authority=rules)
             fields["authority_pins"] = dict(demo=project.identity(rules))
+        if approval:
+            fields.setdefault("owner_approvals", []).append(approval)
         fields["owner_approval"] = approval
         self.write(path, document(fields))
 

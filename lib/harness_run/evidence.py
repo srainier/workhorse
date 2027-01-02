@@ -20,6 +20,9 @@ def encode(value):
 
 def document(fields, body):
     text = "---\n" + "".join(k + ": " + encode(v) + "\n" for k, v in fields.items())
+    # Escape characters rejected in raw YAML without turning non-BMP
+    # characters into surrogate pairs that the subset parser rejects.
+    text = frontmatter._FORBIDDEN.sub(lambda m: "\\u%04x" % ord(m[0]), text)
     data = (text + "---\n" + body).encode()
     require(frontmatter.parse_document(data) == fields, "unsafe document round trip")
     return data

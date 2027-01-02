@@ -207,7 +207,7 @@ class Book:
         risks = old.get("obligations") if old else self.risks
         if risks:
             fields["obligations"] = risks
-            lines.append("Address listed obligations and preserve citations in planning and handoff.")
+            lines.append("For a snapshot read project --show --at HEAD using the snapshot ID. Address listed obligations and preserve citations in planning and handoff.")
         if self.chain:
             fields["amendments"] = self.chain
             lines.append("Apply amendments in order. Confirm applied_amendments and all rechecks.")
@@ -395,6 +395,8 @@ class Book:
         self.running = False
         try:
             return self.step()
+        except project.Busy:
+            raise
         except verification.Outstanding as error:
             self.unchanged()
             self.state.pop("prepared", None)
@@ -416,7 +418,7 @@ class Book:
                 from .errors import show_path
                 self.state = state
                 state.update(status="halted", halt=dict(task=state.get("current_task"),
-                             reason="error", detail=show_path(error), superseded=[]))
+                             reason="needs-human" if isinstance(error, project.NeedsOwner) else "error", detail=show_path(error), superseded=[]))
                 self.save("error halt")
             raise
 
@@ -624,6 +626,7 @@ class Book:
                       finished=prior["finished"] if prior else now())
         require(not self.audit.errors, "invalid existing record")
         if status == "done":
+            record["project_version"] = 1
             record["obligations"], record["handoff"] = project.capture(self, carried)
             if prior and "handoff" in prior:
                 record["handoff"] = prior["handoff"]

@@ -176,7 +176,11 @@ class Project(support.RootCase):
             self.project(authority=[], owner_approval=request)
             self.owner(approval=request)
             self.apply(self.amendment(), True)
-            self.apply(dict(action="withdraw", request=request))
+            config = Path(self.root) / "config.md"
+            fields = parse_document(config.read_bytes())
+            fields.setdefault("owner_withdrawals", []).append(request)
+            config.write_text(support.document(fields))
+            self.apply(dict(action="withdraw", request=request, reason="declined"))
 
     def test_concurrent_and_recover(self):
         self.owner([self.rule("amend", job="*")])

@@ -7,10 +7,34 @@ import secrets
 
 from . import files, frontmatter, fsafe, locations, snapshots, timing
 from .errors import HarnessError
-from .evidence import checks, encode, load, put, require
+from .evidence import checks, document, encode, load, put, require
 
 LOG = "decisions.md"
 VIEW = "obligations.md"
+
+
+class Busy(HarnessError):
+    """Contention is transient, not a job failure."""
+
+
+class NeedsOwner(HarnessError):
+    """A persisted proposal awaits the owner's ruling."""
+
+
+def owner_ids(config, name):
+    values = config.get(name, [])
+    require(isinstance(values, list) and all(isinstance(v, str) and
+            re.fullmatch("[0-9a-f]{64}", v) for v in values), "invalid config.md " + name)
+    return set(values)
+
+
+def approved(config, key):
+    return config.get("owner_approval") == key or key in owner_ids(config, "owner_approvals")
+
+
+def unassigned(items):
+    return [key for key, v in items.items() if v["state"] != "closed"
+            and not (v["owner"] and v["jobs"] and v["milestones"])]
 
 
 def digest(data):
@@ -65,6 +89,52 @@ def delegated(rules, scope):
             and len(matches) == 1 and matches[0]["mode"] == "delegate")
 
 
+def members(p):
+    if "additional" not in p:
+        return [p]
+    first = dict(p)
+    rest = first.pop("additional")
+    require(first["action"] == "defer" and isinstance(rest, list) and
+            all(x["action"] == "defer" and x["task"] == first["task"] and "additional" not in x
+                for x in rest), "invalid batch")
+    require(len({x["id"] for x in [first] + rest}) == len(rest) + 1, "duplicate carry")
+    return [first] + rest
+
+
+def recover_link(fd, name):
+    st = fsafe.lstat_at(fd, name)
+    if not st or st.st_nlink != 2:
+        return
+    for tmp in os.listdir(fd):
+        if re.fullmatch(r"[.]" + re.escape(name) + r"[.]tmp-[a-f0-9]{12}", tmp):
+            other = fsafe.lstat_at(fd, tmp)
+            if other and os.path.samestat(st, other):
+                data, error = fsafe.read_at(fd, name, files.MAX_FILE_BYTES)
+                require(not error, "unsafe interrupted register")
+                put(fd, name, data, data)
+                return
+
+
+def compact(items, head):
+    # Never embed model-authored ruling prose or unbounded history in a launch.
+    refs = {key: {k: item[k] for k in ("revision", "job", "ref", "severity", "condition")}
+            for key, item in items.items()}
+    if len(document_size(refs)) > 32768:
+        return {"snapshot": head, "count": len(refs)}
+    return refs
+
+
+def document_size(value):
+    return encode(value).encode("ascii", "backslashreplace")
+
+
+def covers(brief, p, reg):
+    risks = brief.get("obligations", {})
+    if "snapshot" in risks:
+        risks = reg.at(risks["snapshot"], brief["job"])
+    return risks.get(p["id"], {}).get("revision") == p["previous"]
+
+
 class Register:
     def scope(self, job, p):
         action = p["action"]
@@ -75,7 +145,9 @@ class Register:
                     and p["id"] not in self.items, "duplicate risk")
         elif action == "amend":
             task, severity = p["task"], "-"
-            require(set(p) == {"task", "action", "previous", "urgent", "reason", "supersedes",
+            require(type(p.get("replace_checks", False)) is bool
+                    and (not p.get("replace_checks") or p["required"]), "invalid check replacement")
+            require(set(p) - {"replace_checks"} == {"task", "action", "previous", "urgent", "reason", "supersedes",
                     "replacement", "rechecks", "plan", "contract", "obsolete", "required"} and type(p["urgent"]) is bool
                     and p["replacement"].strip() and p["supersedes"].strip()
                     and isinstance(p["rechecks"], list) and p["rechecks"]
@@ -83,6 +155,7 @@ class Register:
             chain = self.changes.get((job, task), [])
             require(p["previous"] == (chain[-1]["id"] if chain else None), "stale amendment")
         else:
+            require(p.get("id") in self.items, "unknown obligation ID")
             item = self.items[p["id"]]
             task, severity = item["task"], item["severity"]
             require(p["previous"] == item["revision"], "stale risk")
@@ -103,6 +176,13 @@ class Register:
             if action == "close":
                 require(job in item["jobs"], "unassigned verification job")
         return dict(action=action, job=job, task=task, severity=severity)
+
+    def allowed(self, job, proposal, rules, pin):
+        scopes = [self.scope(job, p) for p in members(proposal)]
+        if proposal["action"] == "severity" and self.items[proposal["id"]]["job"] != job:
+            return False
+        return (not proposal.get("replace_checks") and pin == identity(rules)
+                and all(delegated(rules, scope) for scope in scopes))
 
     def update(self, job, p, key):
         action = p["action"]
@@ -126,41 +206,67 @@ class Register:
         elif action == "reopen":
             item.update(state="reopened", challenge=p["reason"])
 
-    def relevant(self):
+    def relevant(self, job=None):
+        job = job or self.job.job_id
         return {k: v for k, v in self.items.items() if v["state"] != "closed"
-                and (not v["jobs"] or self.job.job_id in v["jobs"] or v["job"] == self.job.job_id)}
+                and (not v["jobs"] or job in v["jobs"] or v["job"] == job)}
+
+    def at(self, head, job):
+        past = object.__new__(Register)
+        past.project, past.config, past.job = self.project, self.config, self.job
+        past.events, past.items, past.pending, past.changes = [], {}, {}, {}
+        for event in self.events:
+            past.replay(event)
+            if event["id"] == head:
+                return past.relevant(job)
+        raise HarnessError("unknown obligation snapshot")
+
+    def summary(self):
+        return compact(self.relevant(), self.events[-1]["id"] if self.events else None)
 
     def validate_sources(self):
         from .audit import Audit, finding_ids
-        for event in self.events:
-            p = event["proposal"]
+        inventories, sources, headings = {}, {}, {}
+        for event, p in ((e, m) for e in self.events for m in members(e["proposal"])):
             if event["result"] == "request" or p["action"] not in ("defer", "close"):
                 continue
             job = locations.Job(self.job.data_root, self.job.project, event["job"])
             locations.locate_job(job.data_root, job.path)
-            audit = Audit(job.path)
             ref, _, heading = p.get("ref", p.get("review")).partition("#")
             task = ref.split("/")[1]
             require(locations.TASK_ID.fullmatch(task) and ref.startswith("tasks/" + task + "/attempts/"),
                     "bad source task")
             pin = p if heading else p["observation"]
-            matches = [path for path, b, r in audit.usage_inventory(task)
+            key = job.path, task
+            if key not in inventories:
+                audit = Audit(job.path)
+                inventories[key] = list(audit.usage_inventory(task))
+                require(not audit.errors, "invalid source inventory")
+            matches = [path for path, b, r in inventories[key]
                        if r == "succeeded" and b.get("identity") == pin["generation"]
                        and b["run"] == "review" and b["output"] == ref]
-            require(len(matches) == 1 and not audit.errors, "lost review generation")
-            data = source(job, matches[0][:-9] + ".md")
-            require(digest(source(job, matches[0])) == pin["brief_sha256"], "changed review brief")
+            require(len(matches) == 1, "lost review generation")
+
+            def cached(path):
+                if (job.path, path) not in sources:
+                    sources[job.path, path] = source(job, path)
+                return sources[job.path, path]
+
+            data = cached(matches[0][:-9] + ".md")
+            require(digest(cached(matches[0])) == pin["brief_sha256"], "changed review brief")
             require(digest(data) == pin["sha256"], "changed review")
             if heading:
                 if p["decision_sha256"]:
                     decision = matches[0].rsplit("/", 2)[0] + "/decision.md"
-                    require(digest(source(job, decision)) == p["decision_sha256"],
+                    require(digest(cached(decision)) == p["decision_sha256"],
                             "changed disposition evidence")
-                require(finding_ids(data.decode())[heading] == 1, "lost heading")
+                if pin["sha256"] not in headings:
+                    headings[pin["sha256"]] = finding_ids(data.decode())
+                require(headings[pin["sha256"]][heading] == 1, "lost heading")
             else:
                 verify_report(data, p)
                 brief = frontmatter.parse_document(source(job, matches[0]))
-                require(brief["obligations"][p["id"]]["revision"] == p["previous"],
+                require(covers(brief, p, self),
                         "closure outside approved scope")
 
     def check_records(self):
@@ -185,7 +291,11 @@ class Register:
                 for path in names([name, "tasks", task]):
                     if re.fullmatch(r"record(?:[.]reset-\d{8}-\d{4,6})?[.]md", path):
                         record = frontmatter.parse_document(source(job, "tasks/" + task + "/" + path))
+                        if record.get("project_version") or "handoff" in record:
+                            require("obligations" in record and "handoff" in record,
+                                    "incomplete project record")
                         for key in record.get("obligations", []):
+                            require(key in self.items, "missing project history for " + key)
                             item = self.items[key]
                             require(item["job"] == name and item["task"] == task
                                     and item["ref"] in record["carried_findings"],
@@ -193,21 +303,44 @@ class Register:
 
     def __init__(self, job, fd, recover):
         self.job, self.fd = job, fd
+        self.pages = []
+        self.offset = 0
+        if recover:
+            for name in (LOG, VIEW):
+                recover_link(fd, name)
         self.raw = read(fd, LOG)
         self.view = read(fd, VIEW)
         self.items, self.pending, self.changes = {}, {}, {}
         self.events = []
+        self.config = owner_config(job) if self.raw else {}
         if self.raw is None:
             require(self.view is None, "missing decisions")
             self.project = job.project + "/" + secrets.token_hex(16)
             return
+        require(self.raw.startswith(b"# Decisions\n\n    "),
+                "foreign decisions.md: preserve prose under another name before upgrade")
         data = load(self.raw.split(b"\n\n    ", 1)[1])
         self.project = data["project"]
         require(re.fullmatch(re.escape(job.project) + "/[a-f0-9]{32}", self.project)
                 and data["events"], "wrong project history")
+        blocks = [data["events"]]
+        while data.get("archive"):
+            key = data["archive"]
+            require(re.fullmatch("[a-f0-9]{64}", key) and len(blocks) < 1024,
+                    "invalid decision archive")
+            name = "decisions-" + key + ".md"
+            if recover:
+                recover_link(fd, name)
+            page = read(fd, name)
+            require(page and digest(page) == key, "missing or altered decision archive")
+            self.pages.append(name)
+            data = load(page.split(b"\n\n    ", 1)[1])
+            require(data["project"] == self.project and data["events"], "wrong archive")
+            blocks.append(data["events"])
+            self.offset += len(data["events"])
         previous = None
-        for event in data["events"]:
-            if event is data["events"][-1] and self.events:
+        for event in (e for block in reversed(blocks) for e in block):
+            if event is blocks[0][-1] and self.events:
                 previous = self.render()
             self.replay(event)
         require(self.raw == self.journal(), "invalid decision history")
@@ -218,10 +351,18 @@ class Register:
             self.view = self.render()
 
     def journal(self):
-        return markdown("Decisions", dict(project=self.project, events=self.events))
+        data = dict(project=self.project, events=self.events[self.offset:])
+        if self.pages:
+            data["archive"] = self.pages[0][10:-3]
+        return markdown("Decisions", data)
 
     def render(self):
-        return markdown("Obligations", dict(head=self.events[-1]["id"], items=self.items))
+        head = self.events[-1]["id"]
+        view = markdown("Obligations", dict(head=head, items=self.items))
+        if len(view) > files.MAX_FILE_BYTES:
+            return markdown("Obligations", dict(head=head, count=len(self.items),
+                            items_sha256=identity(self.items), read="project --show"))
+        return view
 
     def replay(self, event):
         body = dict(event)
@@ -233,31 +374,36 @@ class Register:
         pending = self.pending.get(job)
         result = body["result"]
         if result == "withdraw":
-            require(pending and p == dict(action="withdraw", request=pending["id"]),
-                    "unknown pending request")
+            require(pending and p.get("request") == pending["id"] and p.get("action") == "withdraw"
+                    and set(p) == {"action", "request", "reason"} and p["reason"].strip()
+                    and pending["id"] in owner_ids(self.config, "owner_withdrawals"),
+                    "withdrawal needs owner_withdrawals in config.md and a reason")
             del self.pending[job]
         else:
-            scope = self.scope(job, p)
-            allowed = delegated(body["rules"], scope) and body["pin"] == identity(body["rules"])
+            allowed = self.allowed(job, p, body["rules"], body["pin"])
             if pending:
                 require(result == "owner" and body["approval"] == pending["id"]
                         and p == pending["proposal"] and body["rules"] == pending["rules"]
-                        and body["pin"] == pending["pin"],
+                        and body["pin"] == pending["pin"] and approved(self.config, pending["id"]),
                         "stale approval")
                 del self.pending[job]
             elif allowed:
-                require(result == "delegate", "wrong delegated decision")
+                active = self.config.get("authority_pins", {}).get(self.job.project)
+                require(result == "delegate" and (active == body["pin"] or
+                        key in owner_ids(self.config, "delegation_history")),
+                        "delegation absent from owner configuration")
             else:
                 require(result == "request", "missing authority")
                 self.pending[job] = event
             if result != "request":
-                self.update(job, p, key)
+                for member in members(p):
+                    self.update(job, member, key)
         self.events.append(event)
 
     def submit(self, proposal):
         job = self.job.job_id
         rules = frontmatter.parse_document(read(self.fd, "project.md")).get("authority", [])
-        config = owner_config(self.job)
+        config = self.config = owner_config(self.job)
         pin = config.get("authority_pins", {}).get(self.job.project)
         pending = self.pending.get(job)
         body = dict(project=self.project, parent=self.events[-1]["id"] if self.events else None,
@@ -267,22 +413,35 @@ class Register:
         elif pending:
             require(pending["proposal"] == proposal and rules == pending["rules"],
                     "withdraw stale request " + pending["id"])
-            require(config.get("owner_approval") == pending["id"],
-                    "owner approval required " + pending["id"])
+            if not approved(config, pending["id"]):
+                raise NeedsOwner("owner approval required " + pending["id"])
             body.update(result="owner", approval=pending["id"])
         else:
-            allowed = delegated(rules, self.scope(job, proposal)) and pin == identity(rules)
+            allowed = self.allowed(job, proposal, rules, pin)
             body.update(result="delegate" if allowed else "request")
+        if proposal["action"] == "amend":
+            chain = self.changes.get((job, proposal["task"]), [])
+            require(len(document(dict(amendments=chain + [dict(proposal, id="0"*64)]), "")) < 98304,
+                    "amendment chain too large, create a successor")
         event = dict(body, id=identity(body))
         self.replay(event)
         journal, view = self.journal(), self.render()
-        require(max(len(journal), len(view)) <= files.MAX_FILE_BYTES, "project evidence full")
+        if len(journal) > files.MAX_FILE_BYTES and self.raw:
+            require(len(self.pages) < 1023, "project archive limit")
+            name = "decisions-" + digest(self.raw) + ".md"
+            self.pages.insert(0, name)
+            self.offset = len(self.events) - 1
+            journal = self.journal()
+            require(len(journal) <= files.MAX_FILE_BYTES, "proposal too large")
+            put(self.fd, name, self.raw)
+        require(len(journal) <= files.MAX_FILE_BYTES, "proposal too large")
         require(os.path.samestat(os.fstat(self.fd), os.stat(self.job.project_dir,
                 follow_symlinks=False)), "project moved")
         put(self.fd, LOG, journal, self.raw)
         put(self.fd, VIEW, view, self.view)
         self.raw, self.view = journal, view
-        require(event["result"] != "request", "owner approval required " + event["id"])
+        if event["result"] == "request":
+            raise NeedsOwner("owner approval required " + event["id"])
         return event
 
 
@@ -290,10 +449,15 @@ class Register:
 def register(job, recover=False):
     fd = fsafe.open_beneath(job.projects_root, [job.project])
     try:
-        timing.lock(fd)
-        yield Register(job, fd, recover)
+        try:
+            timing.lock(fd)
+        except BlockingIOError:
+            raise Busy("project busy, retry the same command")
+        ledger = Register(job, fd, recover)
+        ledger.check_records()
+        yield ledger
     except (KeyError, ValueError, IndexError, TypeError, AttributeError, RecursionError, OSError) as exc:
-        raise HarnessError("invalid project evidence: " + str(exc))
+        raise HarnessError("invalid project input or history, check action fields and references: " + str(exc))
     finally:
         os.close(fd)
 
@@ -305,20 +469,24 @@ def verify_report(data, proposal):
             "missing independent verification")
 
 
-def observe(job, p):
+def observe(job, p, reg):
     from .audit import Audit
     audit = Audit(job.path)
     audit.check()
     require(not audit.errors, "verification job failed audit")
     task = p["review"].split("/")[1]
-    require(locations.TASK_ID.fullmatch(task), "invalid task")
+    require(locations.TASK_ID.fullmatch(task) and task != "000-plan",
+            "closure requires implementation review")
+    record = audit.read("tasks/" + task + "/record.md")
+    require(record and not any(ref.split("#")[-1][0] in "CH" for ref in record["carried_findings"]),
+            "closure needs completed implementation without unresolved high or critical reports")
     row, = [r for r in audit.read("job.md")["tasks"] if r["id"] == task and r["status"] == "done"]
     brief, = [b for _, b, result in audit.inventory(task)
               if result == "succeeded" and b["run"] == "review" and b["output"] == p["review"]
               and (b["attempt"], b["round"]) == (row["attempt"], row["round"])]
     data = audit.source(p["review"]).read_bytes()
     verify_report(data, p)
-    require(brief.get("obligations", {}).get(p["id"], {}).get("revision") == p["previous"],
+    require(covers(brief, p, reg),
             "verification outside reviewed scope")
     return dict(generation=brief["identity"], sha256=digest(data),
                 brief_sha256=digest(source(job, p["review"][:-3] + ".brief.md")))
@@ -331,6 +499,7 @@ def capture(book, carried):
     with register(book.job) as reg:
         reg.validate_sources()
         require(book.chain == effective(reg, book.task), "effective contract changed")
+        proposals = []
         for ref in sorted(set(tracked["reports"]).intersection(carried)):
             path = ref.split("#")[0]
             token = book.complete[path[:-3] + ".brief.md"]["identity"]
@@ -341,25 +510,43 @@ def capture(book, carried):
                             sha256=digest(book.snapshot[path]), links=tracked["links"],
                             brief_sha256=digest(source(book.job, path[:-3] + ".brief.md")),
                             reason="unresolved final finding",
-                            decision_sha256=digest(decision) if decision else None,
-                            decision=frontmatter.parse_document(decision) if decision else None)
+                            decision_sha256=digest(decision) if decision else None)
             if key in reg.items:
                 require(all(reg.items[key][k] == v for k, v in proposal.items()), "changed carry")
             else:
-                reg.submit(proposal)
-        return ids, reg.relevant()
+                proposals.append(proposal)
+        if proposals:
+            if len(proposals) > 1:
+                proposals[0]["additional"] = proposals[1:]
+            reg.submit(proposals[0])
+        return ids, reg.summary()
 
 
 def parser(commands):
     cmd = commands.add_parser("project", help="inspect or update project decisions and risks")
     cmd.add_argument("--job", required=True)
     cmd.add_argument("--data-root")
+    cmd.add_argument("--at", help="read handoff at a recorded decision ID with --show")
     mode = cmd.add_mutually_exclusive_group(required=True)
     mode.add_argument("--show", action="store_true")
     mode.add_argument("--gate", metavar="MILESTONE")
     mode.add_argument("--apply", metavar="JSON")
     mode.add_argument("--recover", action="store_true")
     cmd.set_defaults(handler=run)
+
+
+def halt_for_owner(job, detail):
+    fd = fsafe.open_beneath(job.projects_root, [job.project, "jobs", job.job_id])
+    try:
+        raw = read(fd, "job.md")
+        state = frontmatter.parse_document(raw)
+        if state.get("status") == "running":
+            state.update(status="halted", halt=dict(reason="needs-human",
+                         task=state.get("current_task"), detail=detail, superseded=[]))
+            body = re.split(rb"(?m)^---[ \t]*\r?$", raw, maxsplit=2)[2].decode()
+            put(fd, "job.md", document(state, body + "\n- " + detail + "\n"), raw)
+    finally:
+        os.close(fd)
 
 
 def run(args, out):
@@ -370,28 +557,41 @@ def run(args, out):
             writer = fsafe.open_beneath(job.projects_root, [job.project, "jobs", job.job_id, "tasks"])
             timing.lock(writer)
         with register(job, args.recover) as reg:
+            require(not args.at or args.show, "--at requires --show")
             reg.validate_sources()
-            if writer is not None:
+            if args.at:
+                result = dict(handoff=reg.at(args.at, job.job_id))
+            elif writer is not None:
                 p = load(args.apply.encode())
-                require(p["action"] != "defer", "book owns finding registration")
+                require(isinstance(p, dict) and p.get("action") in
+                        ("severity", "withdraw", "close", "reopen", "assign", "amend")
+                        and "additional" not in p, "expected a supported project action")
+                if p["action"] in ("assign", "severity", "close", "reopen"):
+                    require(p.get("id") in reg.items, "unknown obligation ID")
+                    require(p.get("previous") == reg.items[p["id"]]["revision"], "stale risk revision")
                 if p["action"] == "close":
-                    p["observation"] = observe(job, p)
+                    p["observation"] = observe(job, p, reg)
                 if p["action"] == "amend":
                     prepare_amendment(job, p)
-                result = reg.submit(p)
+                try:
+                    result = reg.submit(p)
+                except NeedsOwner as exc:
+                    halt_for_owner(job, str(exc))
+                    raise
             elif args.gate is not None:
                 require(locations.SLUG.fullmatch(args.gate), "invalid gate")
-                reg.check_records()
-                blockers = [k for k, item in reg.items.items() if item["state"] != "closed"
+                challenged = {e["proposal"]["id"] for e in reg.pending.values()
+                              if e["proposal"]["action"] == "reopen"}
+                blockers = [k for k, item in reg.items.items() if (item["state"] != "closed" or k in challenged)
                             and args.gate in item["milestones"]]
-                require(not blockers, "blocked by " + encode(blockers))
-                result = dict(eligible=args.gate, head=reg.events[-1]["id"] if reg.events else None)
+                missing = unassigned(reg.items)
+                require(not blockers, "blocked by " + encode(blockers) + ", unassigned " + encode(missing))
+                result = dict(eligible=args.gate, unassigned=missing, head=reg.events[-1]["id"] if reg.events else None)
             else:
                 rules = frontmatter.parse_document(read(reg.fd, "project.md")).get("authority", [])
                 result = dict(authority=rules, authority_sha256=identity(rules),
                               obligations=reg.items, decisions=reg.events, pending=reg.pending,
-                              handoff=reg.relevant(), unassigned=[k for k, v in reg.items.items()
-                              if v["state"] != "closed" and (not v["jobs"] or not v["owner"])])
+                              handoff=reg.relevant(), unassigned=unassigned(reg.items))
             print(encode(result), file=out)
     except OSError as error:
         raise HarnessError("project unavailable: " + error.strerror)
@@ -450,7 +650,8 @@ def confirm(chain, fields):
 
 
 def check_schedule(chain, schedule):
-    require(all(check in schedule for change in chain for check in change["required"]),
+    start = max((i for i, change in enumerate(chain) if change.get("replace_checks")), default=0)
+    require(all(check in schedule for change in chain[start:] for check in change["required"]),
             "amended task lost required verification")
 
 
@@ -473,12 +674,11 @@ def boundary(book):
     with register(book.job) as reg:
         pending = reg.pending.get(book.job.job_id)
         if pending:
-            require(pending["proposal"]["action"] == "defer"
-                    and owner_config(book.job).get("owner_approval") == pending["id"],
-                    "owner decision required " + pending["id"])
+            if pending["proposal"]["action"] != "defer" or not approved(reg.config, pending["id"]):
+                raise NeedsOwner("owner decision required " + pending["id"])
         book.chain = effective(reg, book.task)
         check_schedule(book.chain, book.schedule)
-        book.risks = reg.relevant()
+        book.risks = reg.summary()
     active = [(path, b) for path, b, result in book.inventory if result == "succeeded"]
     if all(current(book.chain, b) for _, b in active):
         return None
@@ -534,5 +734,4 @@ def inspect(job):
                 require(expected == record["obligations"] and set(expected) <= reg.items.keys(),
                         "lost obligation")
         require(not audit.errors, ", ".join(audit.errors))
-        return [k for k, item in reg.items.items() if item["state"] != "closed"
-                and (not item["owner"] or not item["jobs"])]
+        return unassigned(reg.items)
