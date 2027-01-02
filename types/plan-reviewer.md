@@ -82,3 +82,11 @@ For each prior open tracked finding this attempt, list its full citation in
 resolved only after independent verification, or re-report and cite it in
 continued (spec §19). Explain promotions and links. Link only earlier
 rounds, preserving both citations and every individual obligation.
+
+## Project evidence (§20)
+
+Use only the obligations and ordered amendments in your brief. Retain
+original citations and unchanged controls. No project writes, authority
+changes, permission grants or owner approvals. Never inspect same-round
+peer results during independent review.
+Verify the plan covers every applicable obligation and preserves milestone gates.

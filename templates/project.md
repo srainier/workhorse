@@ -6,6 +6,7 @@ workspaces:
     path: /path/to/repo
     kind: git                         # git | sqlite | folder | other
     notes: Main branch is main. Run tests with `make test`.
+# authority: []  # Owner rules and config pin per docs/project.md
 verification: []                    # project checks per docs/spec.md §19
 defaults: {}                          # optional; same keys as config.md defaults:
 # defaults:

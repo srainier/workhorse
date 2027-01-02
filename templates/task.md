@@ -1,4 +1,5 @@
 ---
+# Preserve the original contract. Apply changes through spec §20.
 id: 001-example
 title: Short title
 type: worker

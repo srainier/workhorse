@@ -88,3 +88,11 @@ dirty and multi-workspace inputs), outcome and sanitized evidence. Report
 failures as failed even if other checks could not run. Do not assert
 independent closure, promote or link reports. Read the previous reviews
 and rulings supplied in the brief and answer tracked findings.
+
+## Project evidence (§20)
+
+Use only the obligations and ordered amendments in your brief. Retain
+original citations and unchanged controls. No project writes, authority
+changes, permission grants or owner approvals. Never inspect same-round
+peer results during independent review.
+Carry applicable risk IDs, conditions and successor targets into the plan.

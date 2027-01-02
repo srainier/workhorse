@@ -1,4 +1,5 @@
 ---
+# Explain each proposed carry. Project authority is checked separately.
 status: complete
 duplicate_links: []              # [{left: "tasks/.../a.md#H1", right: "tasks/.../b.md#H1", reason: "same interface"}]
 decision: proceed                # revise | proceed | reject | halt

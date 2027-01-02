@@ -1,4 +1,5 @@
 ---
+# book includes obligations and ordered amendments when applicable
 run: work                        # work | review | decide
 # book adds identity and the applicable roster, schedule or input hashes.
 job: 20261125-1430-example

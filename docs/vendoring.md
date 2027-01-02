@@ -134,7 +134,7 @@ workhorse/bin/harness-run checkpoint --job "$job_dir" --branch "$job_branch" --p
 
 Use the absolute job directory and the branch recorded in job.md. Omit --push
 for local mode. Manual mode refuses the command. The command saves job files,
-project context/ and handoff.md. It refuses embedded repositories. Workers commit their own code.
+project context/, decisions.md, obligations.md and handoff.md. It refuses embedded repositories. Workers commit their own code.
 Ignored application files outside these paths are never backed up. Push sends
 **all outgoing commits** to origin, then checks the remote branch against the
 saved commit. Review the destination, outgoing commits and sensitive contents.
@@ -233,7 +233,7 @@ intact and start new jobs for remaining work.
    custom types to use ws:repo/. Remove obsolete standalone Codex entry instructions.
 3. Move project decision ledgers and project tools that should travel with job
    state under the project's context/ and update references. Commit other project
-   files separately. Checkpoints include only context/, handoff.md and the active job.
+   files separately. Checkpoints include context/, handoff.md, decisions.md, obligations.md and the active job.
 4. Merge the checkpoint policy, environment notes and CLAUDE.md block. Replace old
    absolute paths and manual Git procedures. Commit and test a new small job on
    a dedicated branch, then verify its first checkpoint from a fresh clone.
@@ -263,3 +263,14 @@ Runner-installed suites live outside the snapshot. Provision them separately
 on each trusted runner. Missing or denied suites remain blocked. Do not
 change sandbox permissions to run a job-provided script. Use the ordinary
 checkpoint after each recovery, verification or usage transition.
+
+### Project evidence upgrade
+
+Follow [the migration guide](project.md) and upgrade the whole snapshot.
+Use role version 4 or model-only role_models. The owner separately commits
+reviewed rules and pins. Remove temporary approval before checkpoint.
+Both project registers travel with each checkpoint, including amendments
+in decisions.md. Commit every referenced source job on this branch before
+switching jobs. After restoration compare ledger heads, run audit on each
+referenced job and project --show before resuming. Restore missing source
+history before using any gate. Git divergence requires owner reconciliation.

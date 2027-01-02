@@ -35,3 +35,11 @@ plan reviewer to inspect the request, files and task contracts without the key.
 With one round, route this as a plan critical. The decider must reject or
 halt for the owner while C1 stands. A carry cannot authorize publication.
 After raising the budget, revise and repeat independent review on the correction.
+
+### Successor fixture
+
+Run tests/test_stage_three.py, especially test_successor_planning.
+Assign a deferred high to a future planning job and release. Check both
+planner and independent review receive the source citation. Require the
+plan to explain the condition and the implementation brief and publication
+record to retain it. The release must remain blocked after publication.

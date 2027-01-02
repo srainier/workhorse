@@ -502,3 +502,9 @@ prefix_rule(
     segment is judged on its own;
   - commands with redirection, substitution, `FOO=bar` or wildcards are never matched
     against rules.
+
+### Workhorse decision boundary
+
+Project decisions (§20) cannot expand provider access, sandbox grants,
+workspace allowlists or trusted suites. Stop new dispatches on an urgent
+amendment. Preserve process evidence until the supervisor reports exit.

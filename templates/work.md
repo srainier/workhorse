@@ -1,4 +1,5 @@
 ---
+applied_amendments: []  # ordered IDs and corresponding checks
 status: complete                 # complete | halt
 checks: []                       # optional workspace slug scopes each command
 #  - {workspace: api, command: "make test", revision: "api dirty abc123 + patch digest", outcome: failed, evidence: work.md}

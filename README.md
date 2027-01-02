@@ -517,8 +517,7 @@ is retried, and the provider is never switched for you. Fix the cause, then ask 
 **A `needs-human` halt** means a run has a question. The orchestrator relays it. Write your
 answer under `## Answers` in that task's `task.md`, then ask to resume.
 
-While a job is halted you may edit `config.md`, `project.md`, `plan.md` and `task.md` (keep
-the last two in agreement), or reset a task by setting it `pending` in `job.md`. A resume
+While halted you may change settings or [amend instructions](docs/project.md) without editing the approved plan, or reset a task by setting it `pending` in `job.md`. A resume
 runs the halted steps again with the new settings. A rejected task stays rejected until you
 reset it.
 
@@ -756,3 +755,11 @@ dispatch. In the sanitized export use `"run": "<token>"` instead of
 `identity` to join that observation, retaining the original brief path.
 See [the interchange](docs/spec.md#192-native-usage-interchange) for
 fields and unknown coverage. Never reconstruct the token from a reused path.
+
+### Project decisions, obligations and plan changes
+
+See the [project command guide](docs/project.md) for setup, JSON examples,
+migration and recovery. Inspect with `bin/harness-run project --job DIR
+--data-root ROOT --show`. Use --gate SLUG before milestone acceptance.
+The owner pins reviewed rules in config.md. Never edit decisions.md,
+obligations.md or an approved plan. Use role version 4.

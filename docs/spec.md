@@ -610,7 +610,7 @@ interactive use. Subcommands:
 | `wait <brief>... [--timeout SECONDS]` | Waits up to the timeout (default 90) and prints per run its state, provider, latest activity (time and summary), category, message and log path. Exit 0: all succeeded; 1: any failed, interrupted, not started or an anomaly, and none running; 2: any still running; 3: nothing reported (§8.5). Reads only. | in its sandbox |
 | `status <brief>...` | The same report without waiting. Reads only. | in its sandbox |
 | `check-sandbox [--data-root <path>] [--writable <path>]...` | Fails, naming the path, if the data root, its `config.md` or `bin/harness-run` is missing; if the launcher, its libraries, `config.md`, the harness repo's git config and pointer files or the Codex rules and config can be opened for writing; if a new file can be made in the harness repo, its git directories or their `hooks/`, the data root top level, `~/.codex` or `~/.codex/rules`; or if a `--writable` path is not writable or, after `realpath`, not inside a directory listed in `config.md` `allowed_workspace_roots` (§9.6; the list is read only when `--writable` is given). Changes no existing file; where it can create files (the failing case), it creates probe files and removes them at once. Prints a note, without failing, when the session can write the `xcrun` cache (§9.9): temp is writable to a Codex orchestrator by design, so the note only reminds that `start` and `run` must never be escalated through a shim. | in its sandbox, at every session start |
-| `checkpoint --job <dir> --branch <branch> [--push]` | Vendored only. Require the branch recorded in job.md and the policy in HARNESS.md. Commit only this job, its project context/ and handoff.md. Refuse embedded Git repos. Report outside changes and ignored state with exit 4 after saving. With explicit authorization, publish the pinned commit to the same non-default branch on origin and verify its ref. Refuse an unknown remote HEAD. | Claude orchestrator (§3) |
+| `checkpoint --job <dir> --branch <branch> [--push]` | Vendored only. Require the branch recorded in job.md and the policy in HARNESS.md. Commit only this job, its project context/, decisions.md, obligations.md and handoff.md. Refuse embedded Git repos. Report outside changes and ignored state with exit 4 after saving. With explicit authorization, publish the pinned commit to the same non-default branch on origin and verify its ref. Refuse an unknown remote HEAD. | Claude orchestrator (§3) |
 | `init [--data-root <path>]` | Creates a data root (§3) including `config.md` and `projects/AGENTS.md`; never overwrites. | run by the user in an ordinary terminal |
 
 For `start` and `run`, `--data-root` must come right after the subcommand, exactly once; a
@@ -1365,8 +1365,8 @@ permission denials never fail a run. On failure,
 the launcher renames any output file to `<name>.incomplete-<YYYYMMDD-HHMMSS>.md`, so it is
 never read as a result.
 
-**Resuming a halted job.** While the job is halted, a person may edit `plan.md` and `task.md`
-files (keeping them in agreement), `project.md` and `config.md` settings, add tasks, or reset
+**Resuming a halted job.** While the job is halted, the owner may amend instructions under §20,
+change `project.md` and `config.md` settings, or reset
 tasks, then ask the orchestrator to resume. The orchestrator then sets `status: running`,
 sets `halt: null` and logs the old halt and what changed (§11.2). Because the halting runs
 were superseded, their steps have no current brief and are launched afresh with re-resolved

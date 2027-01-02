@@ -197,6 +197,7 @@ class Project(support.RootCase):
         path.write_text(support.document(state))
         self.assertIn("reset", self.book())
         self.assertEqual(self.show()["unassigned"], [key])
+        self.assertIn(key, self.show()["handoff"])
         self.call("audit")
         archive, = self.base.glob("attempts.reset-*")
         report = archive / ref.split("#")[0].split("attempts/")[1]

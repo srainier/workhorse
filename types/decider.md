@@ -54,3 +54,11 @@ Inspect the work checks and scheduled evidence, especially failures,
 blocked checks and revision changes. After all reviews, duplicate_links
 may associate tracked reports with a reason. Preserve both citations and
 rule on each critical and high separately. Never count a link as dismissal.
+
+## Project evidence (§20)
+
+Use only the obligations and ordered amendments in your brief. Retain
+original citations and unchanged controls. No project writes, authority
+changes, permission grants or owner approvals. Never inspect same-round
+peer results during independent review.
+Evaluate the effective contract. Explain each carry separately. A ruling cannot close a project risk.

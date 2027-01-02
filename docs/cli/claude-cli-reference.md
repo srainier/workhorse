@@ -397,3 +397,9 @@ claude --help
 claude auth status
 claude mcp list
 ```
+
+### Workhorse decision boundary
+
+Project decisions (§20) cannot expand provider access, sandbox grants,
+workspace allowlists or trusted suites. Stop new dispatches on an urgent
+amendment. Preserve process evidence until the supervisor reports exit.

@@ -1,4 +1,5 @@
 ---
+# verified: {}  # independently checked obligation ID to reviewed revision
 status: complete                 # complete | halt
 promoted: []                     # distinct local M/L IDs
 resolved: []                     # prior own verified citations

@@ -1,5 +1,7 @@
 ---
 vendored: true
+# authority_pins: {}  # Owner only, project to reviewed rule digest
+# owner_approval: null  # One exact pending decision ID
 harness_path: ../workhorse
 clis: {claude: null, codex: null}
 allowed_workspace_roots: []
