@@ -130,34 +130,41 @@ def save(args, out):
         remote = destination(repo, branch)
     project_dir = Path(job.project_dir)
     paths = [str(p.relative_to(repo)) for p in
-             (Path(job.path), project_dir / "context", project_dir / "handoff.md")]
+             (Path(job.path), project_dir / "context", project_dir / "handoff.md",
+              project_dir / "obligations.md", project_dir / "decisions.md")]
     warning = repo / git(repo, "rev-parse", "--git-path", "workhorse-review-required")
     if warning.exists():
         raise HarnessError("review the unexpected checkpoint commit listed in %s before "
                            "retrying. Remove that marker only after correcting local history "
                            "or approving the commit" % warning)
-    selected, _ = inspect(repo, paths)
-    if selected:
-        git(repo, "add", "-A", "--", *selected)
-        inspect(repo, paths)
+    from .project import register
+    with register(job) as ledger:
+        ledger.validate_sources()
+        if ledger.raw and git(repo, "ls-files", "--others", "--ignored", "--exclude-standard",
+                              "--", *paths[-2:]):
+            raise HarnessError("ignored project history")
+        selected, _ = inspect(repo, paths)
+        if selected:
+            git(repo, "add", "-A", "--", *selected)
+            inspect(repo, paths)
+            branch_check(repo, branch)
+            if git(repo, "diff", "--cached", "--name-only", "-z", "--", *selected):
+                before = git(repo, "rev-parse", "HEAD")
+                git(repo, "commit", "--only", "-m", "harness: %s checkpoint" % job.job_id,
+                    "--", *selected)
+                committed = git(repo, "rev-parse", "HEAD")
+                files = git(repo, "diff", "--name-only", "--no-renames", "-z", before, committed)
+                for name in files.split("\0"):
+                    if name and not any(name == p or name.startswith(p + "/") for p in paths):
+                        warning.write_text(committed + "\n")
+                        raise HarnessError("unexpected path %r in local commit %s. Push blocked. "
+                                           "Inspect git show and fix the hook and commit before "
+                                           "removing %s" % (name, committed, warning))
         branch_check(repo, branch)
-        if git(repo, "diff", "--cached", "--name-only", "-z", "--", *selected):
-            before = git(repo, "rev-parse", "HEAD")
-            git(repo, "commit", "--only", "-m", "harness: %s checkpoint" % job.job_id,
-                "--", *selected)
-            committed = git(repo, "rev-parse", "HEAD")
-            files = git(repo, "diff", "--name-only", "--no-renames", "-z", before, committed)
-            for name in files.split("\0"):
-                if name and not any(name == p or name.startswith(p + "/") for p in paths):
-                    warning.write_text(committed + "\n")
-                    raise HarnessError("unexpected path %r in local commit %s. Push blocked. "
-                                       "Inspect git show and fix the hook and commit before "
-                                       "removing %s" % (name, committed, warning))
-    branch_check(repo, branch)
-    remaining, omitted = inspect(repo, paths)
-    if remaining:
-        raise HarnessError("changes remain after commit, checkpoint incomplete")
-    head = git(repo, "rev-parse", "HEAD")
+        remaining, omitted = inspect(repo, paths)
+        if remaining:
+            raise HarnessError("changes remain after commit, checkpoint incomplete")
+        head = git(repo, "rev-parse", "HEAD")
     if args.push:
         ref = "refs/heads/" + branch
         if destination(repo, branch) != remote:

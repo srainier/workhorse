@@ -281,7 +281,7 @@ are three layers:
 2. **User**: `data:types/`.
 3. **Project**: `project:types/`.
 
-Every selected type must declare integer `review_rules_version: 3`, including
+Every selected type must declare integer `review_rules_version: 4`, including
 user and project overrides. Resolve refuses missing or stale versions. Before
 attesting compatibility, update instructions against §14. Migrate vendored
 model-only overrides to role_models. Do not rewrite prior briefs or records.
@@ -1715,7 +1715,7 @@ Defined in `docs/severity.md`. In short: **critical** (must fix), **high** (shou
 ### Planning checks
 
 Pass these instructions in every 000-plan work and review brief, including
-overrides under review_rules_version 3. The independent reviewer must repeat
+overrides under review_rules_version 4. The independent reviewer must repeat
 the checks against original evidence and report incompatible contracts as
 high or critical with both task citations. The orchestrator only routes results.
 
@@ -1955,7 +1955,7 @@ Keep the existing launch, timing, owner resume and checkpoint protocols.
   inference, session discovery or cumulative totals. Reject contradictions.
   Historical ambiguous observations remain unattributed.
 * Audit remains read-only. Keep evidence within the job for ordinary vendored
-  checkpoints. Never checkpoint raw imports. Require role version 3 for
+  checkpoints. Never checkpoint raw imports. Require role version 4 for
   changed output and revision instructions, retaining decision schema 2.
 
 ### 19.1 Command and storage details

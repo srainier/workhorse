@@ -1,0 +1,169 @@
+import json
+from pathlib import Path
+import subprocess
+import support
+import test_stage_two
+from harness_run.frontmatter import parse_document
+
+
+class Project(support.RootCase):
+    call = test_stage_two.StageTwo.call
+    book = test_stage_two.StageTwo.book
+    report = test_stage_two.StageTwo.report
+    review = test_stage_two.StageTwo.review
+
+    def setUp(self):
+        super().setUp()
+        self.new_job(Path(self.job).name)
+
+    def new_job(self, name):
+        self.rootdir = Path(self.project_dir) / "jobs" / name
+        self.job = str(self.rootdir)
+        self.base = Path(self.task_path()).parent
+        self.roles = [dict(name="api", type="reviewer", focus="api", provider="same")]
+        self.task(reviewers=self.roles, max_rounds=1)
+        self.folder = self.base / "attempts/01/rounds/01"
+        row = dict(id=self.task_id, status="pending")
+        self.write(self.rootdir / "job.md", support.document(dict(id=name, status="running",
+                   current_task=None, tasks=[row], plan_imported=True)))
+        self.write(self.rootdir / "plan.md", support.document(dict(tasks=[row])))
+        self.work = dict(status="complete", checks=[])
+
+    def show(self):
+        return self.call("project", "--show")
+
+    def apply(self, p, fail=False):
+        return self.call("project", "--apply", json.dumps(p), fail=fail)
+
+    def approve(self, p):
+        self.apply(p, True)
+        key = self.show()["pending"][self.rootdir.name]["id"]
+        self.project(authority=self.show()["pending"][self.rootdir.name]["rules"], owner_approval=key)
+        return self.apply(p)["id"]
+
+    def rule(self, action="defer", **kw):
+        return dict(dict(action=action, task=self.task_id, job=self.rootdir.name,
+                         severity="H" if action == "defer" else "-", mode="delegate"), **kw)
+
+    def defer(self, fail=False):
+        self.report()
+        self.book()
+        ref = self.review("api", True)
+        self.assertIn("decision", self.book()[0])
+        self.write(self.folder / "decision.md", support.document(dict(status="complete",
+                   decision="proceed", rulings=[dict(finding=ref, action="carry", reason="later")])))
+        self.book(fail=fail)
+        return ref
+
+    def test_missing(self):
+        ref = self.defer(True)
+        state = self.show()
+        self.assertFalse(state["obligations"])
+        pending = state["pending"][self.rootdir.name]["id"]
+        self.assertEqual(self.book(), "halted")
+        self.project(owner_approval="forged")
+        self.book("--resume", fail=True)
+        self.project(owner_approval=pending)
+        self.book("--resume")
+        self.assertEqual(self.book(), "done")
+        state = self.show()
+        key, = state["unassigned"]
+        self.assertEqual(state["obligations"][key]["ref"], ref)
+        self.assertEqual(len(state["decisions"]), 2)
+
+    def test_successor(self):
+        self.project(authority=[self.rule()])
+        self.defer()
+        key, = self.show()["unassigned"]
+        assign = dict(action="assign", id=key, previous=self.show()["obligations"][key]["revision"],
+                      owner="Pat", jobs=["next"], milestones=["release"], reason="hold",
+                      condition="repeat API test")
+        revision = self.approve(assign)
+        self.apply(assign, True)
+        self.new_job("next")
+        self.call("project", "--gate", "release", fail=True)
+        self.call("project", "--gate", "unrelated")
+        self.work["verified"] = {key: revision}
+        self.assertIn(key, self.report()["obligations"])
+        review, = self.book()
+        self.assertIn(key, (self.rootdir / review).read_text())
+        close = dict(action="close", id=key, previous=revision, reason="independent pass",
+                     review=review[:-9] + ".md")
+        self.apply(close, True)
+        self.review("api", verified={key: revision})
+        self.book()
+        self.assertIn(key, (self.base / "record.md").read_text())
+        revision = self.approve(close)
+        self.call("project", "--gate", "release")
+        self.call("audit")
+        self.approve(dict(action="reopen", id=key, previous=revision, reason="reproduced"))
+        self.call("project", "--gate", "release", fail=True)
+
+    def amendment(self):
+        return dict(action="amend", task=self.task_id, previous=None, reason="contract",
+                    supersedes="old", replacement="new", urgent=True, rechecks=["api"])
+
+    def test_urgent(self):
+        self.project(authority=[self.rule("amend")])
+        plan = (self.rootdir / "plan.md").read_bytes()
+        path, = self.book()
+        token = parse_document((self.rootdir / path).read_bytes())["identity"]
+        key = self.apply(self.amendment())["id"]
+        self.assertIn("halt", self.book())
+        self.book("--resume", fail=True)
+        self.book("--resume", "--interrupt", token)
+        self.assertTrue(list(self.base.glob("attempts.reset-*")))
+        brief = self.report()
+        self.assertEqual(brief["amendments"][0]["id"], key)
+        self.book()
+        self.assertEqual(self.book(), "halted")
+        self.book("--resume")
+        self.work.update(applied_amendments=[key], checks=[dict(command="api", outcome="passed",
+                         revision="unknown", evidence="work.md")])
+        self.write(self.folder / "work.md", support.document(self.work))
+        self.book()
+        self.review("api")
+        self.book()
+        self.assertEqual(self.book(), "done")
+        self.assertEqual(plan, (self.rootdir / "plan.md").read_bytes())
+        self.call("audit")
+
+    def test_scope(self):
+        rule = self.rule("amend")
+        for i, rules in enumerate(([rule, rule], [dict(rule, mode="owner")],
+                                   [dict(rule, job="other")], [dict(rule, severity="L")])):
+            self.new_job("j" + str(i))
+            rules = [dict(r, job=self.rootdir.name if r["job"] != "other" else "other") for r in rules]
+            self.project(authority=rules)
+            self.apply(self.amendment(), True)
+            request = self.show()["pending"][self.rootdir.name]["id"]
+            self.project(owner_approval=request)
+            self.apply(self.amendment(), True)
+            self.apply(dict(action="withdraw", request=request))
+
+    def test_concurrent_and_recover(self):
+        self.project(authority=[self.rule("amend", job="*")])
+        jobs = [self.job]
+        self.new_job("other")
+        jobs.append(self.job)
+        def command(job):
+            return [support.LAUNCHER, "project", "--job", job, "--data-root", self.root,
+                    "--apply", json.dumps(self.amendment())]
+        processes = [subprocess.Popen(command(job), stdout=subprocess.PIPE,
+                     stderr=subprocess.PIPE) for job in jobs * 2]
+        for process in processes:
+            process.communicate()
+        self.assertEqual(sorted(p.returncode for p in processes), [0, 0, 1, 1])
+        self.assertEqual(len(self.show()["decisions"]), 2)
+        view = Path(self.project_dir) / "obligations.md"
+        old = view.read_bytes()
+        change = self.amendment()
+        change["previous"] = next(e["id"] for e in self.show()["decisions"] if e["job"] == "other")
+        self.apply(change)
+        view.write_bytes(old)
+        self.call("project", "--show", fail=True)
+        self.call("project", "--recover")
+        before = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in Path(self.project_dir).rglob("*")
+                  if p.is_file()}
+        self.call("audit")
+        self.assertEqual(before, {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in before})

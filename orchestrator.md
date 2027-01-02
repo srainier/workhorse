@@ -184,7 +184,7 @@ would be reported as `not-started` or `anomaly`) and no `--data-root`.
 **`resolve`** prints `provider`, `model`, `effort`, `launch`, `launch_reason` and
 `type_file`. Non-zero exit: halt with `error`, its message in `halt.detail`.
 
-- On upgrade, resolve checks `review_rules_version: 3` in every selected type.
+- On upgrade, resolve checks `review_rules_version: 4` in every selected type.
   On failure ask the owner to reconcile the named instructions with §14 before
   marking them current. Move vendored model-only overrides to `role_models`.
   Preserve historical records.
@@ -261,7 +261,7 @@ estimate one.
 ### Planning checks
 
 Pass these instructions in every 000-plan work and review brief, including
-overrides under review_rules_version 3. The independent reviewer must repeat
+overrides under review_rules_version 4. The independent reviewer must repeat
 the checks against original evidence and report incompatible contracts as
 high or critical with both task citations. The orchestrator only routes results.
 
@@ -575,7 +575,7 @@ or relaunch all the steps that are due, together as one group.
 ## 8. The loop
 
 **Stage 2 command path (takes precedence over manual file assembly below).**
-For jobs using role version 3 run `harness-run book --data-root ROOT --job DIR
+For jobs using role version 4 run `harness-run book --data-root ROOT --job DIR
 --orchestrator claude` (or codex, adding --no-native-effort when applicable)
 in the ordinary sandbox. Use --ambiguous for unclear reviews. Keep §§6–7
 timing, launch restrictions and classification. For returned paths reconcile

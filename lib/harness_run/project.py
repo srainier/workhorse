@@ -54,6 +54,11 @@ class Register:
                     and p["id"] not in self.items, "duplicate risk")
         elif action == "amend":
             task, severity = p["task"], "-"
+            require(set(p) == {"task", "action", "previous", "urgent", "reason", "supersedes",
+                    "replacement", "rechecks", "plan", "contract"} and type(p["urgent"]) is bool
+                    and p["replacement"].strip() and p["supersedes"].strip()
+                    and isinstance(p["rechecks"], list) and p["rechecks"]
+                    and all(c.strip() for c in p["rechecks"]), "invalid amendment")
             chain = self.changes.get((job, task), [])
             require(p["previous"] == (chain[-1]["id"] if chain else None), "stale amendment")
         else:
@@ -303,6 +308,8 @@ def run(args, out):
                 require(p["action"] != "defer", "book owns finding registration")
                 if p["action"] == "close":
                     p["observation"] = observe(job, p)
+                if p["action"] == "amend":
+                    prepare_amendment(job, p)
                 result = reg.submit(p)
             elif args.gate is not None:
                 require(locations.SLUG.fullmatch(args.gate), "invalid gate")
@@ -321,3 +328,107 @@ def run(args, out):
         if writer is not None:
             os.close(writer)
     return 0
+
+
+def pins(job, task):
+    require(locations.TASK_ID.fullmatch(task) and task != "000-plan", "invalid amendment task")
+    return dict(plan=digest(job.job_source("plan.md").read_bytes()),
+                contract=snapshots.contract(job.job_source("tasks", task, "task.md").read_bytes()))
+
+
+def prepare_amendment(job, proposal):
+    state = job.job_source("job.md").read_frontmatter()
+    row, = [r for r in state["tasks"] if r["id"] == proposal["task"]]
+    require(row["status"] == "pending" or (proposal["urgent"] is True and
+            row["status"] == "running" and state["current_task"] == row["id"]),
+            "amend pending tasks only or request urgent stop")
+    require(not any(k in state for k in ("archiving", "resetting", "retrying")),
+            "finish recovery before amending")
+    proposal.update(pins(job, row["id"]))
+
+
+def effective(reg, task):
+    chain = reg.changes.get((reg.job.job_id, task), [])
+    if chain:
+        expected = pins(reg.job, task)
+        require(all(all(p[k] == v for k, v in expected.items()) for p in chain),
+                "original approved inputs changed")
+    return chain
+
+
+def confirm(chain, fields):
+    require(fields.get("applied_amendments", []) == [a["id"] for a in chain],
+            "wrong applied_amendments")
+    if chain:
+        passed = {c["command"] for c in checks(fields) if c["outcome"] == "passed"}
+        require(all(set(a["rechecks"]) <= passed for a in chain), "missing amendment recheck")
+
+
+def dispatch(job, brief):
+    with register(job) as reg:
+        require(job.job_id not in reg.pending, "pending owner decision")
+        require(brief.get("amendments", []) == effective(reg, brief.get("task")),
+                "superseded instructions")
+
+
+def boundary(book):
+    from . import lifecycle
+    with register(book.job) as reg:
+        pending = reg.pending.get(book.job.job_id)
+        if pending:
+            require(pending["proposal"]["action"] == "defer"
+                    and book.project.get("owner_approval") == pending["id"],
+                    "owner decision required " + pending["id"])
+        book.chain = effective(reg, book.task)
+        book.risks = reg.relevant()
+    active = [(path, b) for path, b, result in book.inventory if result == "succeeded"]
+    if all(b.get("amendments", []) == book.chain for _, b in active):
+        return None
+    require(book.chain and book.chain[-1]["urgent"], "wrong effective instructions")
+    if not book.args.resume:
+        book.state.update(status="halted", halt=dict(reason="needs-human", task=book.task,
+                          detail="urgent amendment, drain all launches", superseded=[]))
+        return book.save("halt for urgent amendment")
+    raw, error = fsafe.read_at(book.fd, timing.FILE, timing.LIMIT)
+    require(not error or error == "missing", "cannot verify timing")
+    events = load(raw) if raw else []
+    ended = {e["run"] for e in events if e["event"] in ("complete", "interrupt")}
+    require(not any(e["event"] == "launch" and e["run"] not in ended for e in events),
+            "reconcile outstanding timing runs")
+    for path, b in active:
+        if b["launch"] == "cli":
+            status = lifecycle.report(os.path.join(book.job.path, path))
+            require(status.state in ("succeeded", "not-started", "failed", "interrupted"),
+                    "wait for CLI")
+        elif not book.audit.read(b["output"], optional=True):
+            require(b["identity"] in (book.args.interrupt or "").split(","),
+                    "confirm stopped native identities with --interrupt")
+    book.row.update(status="pending")
+    return book.reset(book.task)
+
+
+def inspect(job):
+    from .audit import Audit
+    with register(job) as reg:
+        reg.validate_sources()
+        audit = Audit(job.path)
+        state = audit.read("job.md") or {}
+        for row in state.get("tasks", []):
+            task = row["id"]
+            chain = effective(reg, task)
+            for path, brief, result in audit.inventory(task):
+                if result != "succeeded":
+                    continue
+                require(brief.get("amendments", []) == chain, "stale effective instructions")
+                if brief["run"] == "work" and brief.get("identity"):
+                    report = audit.read(brief["output"], optional=True)
+                    if report and report.get("status") == "complete":
+                        confirm(chain, report)
+            record = audit.read("tasks/" + task + "/record.md", optional=True)
+            if record and "obligations" in record:
+                require(all(reg.items[k]["job"] == job.job_id and
+                            reg.items[k]["ref"] in record["carried_findings"]
+                            for k in record["obligations"]), "lost obligation")
+        require(not audit.errors, ", ".join(audit.errors))
+        return [k for k, item in reg.items.items() if item["state"] != "closed"
+                and (not item["owner"] or not item["jobs"])]

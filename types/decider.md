@@ -1,5 +1,5 @@
 ---
-review_rules_version: 3
+review_rules_version: 4
 name: decider
 description: Makes judgment calls the orchestrator's rules leave open, such as whether high findings justify another round, or whether to reject or carry forward at the round limit.
 model: sonnet

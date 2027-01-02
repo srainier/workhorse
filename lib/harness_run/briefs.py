@@ -160,6 +160,8 @@ def load_brief(data_root, brief_path, given_root=None):
         )
 
     job = locations.Job(data_root, project, job_id)
+    from .project import dispatch
+    dispatch(job, brief)
     task_dir = os.path.join(job.path, "tasks", task_id)
     round_dir = os.path.join(data_root, *parts[:10])
     task_file = job.job_source("tasks", task_id, "task.md")

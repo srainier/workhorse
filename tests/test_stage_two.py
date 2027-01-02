@@ -317,6 +317,8 @@ print(json.dumps(v.execute(%r, b'{}')))
         self.assertEqual(len(json.loads(path.read_text())), 2)
 
     def test_promotion_and_read_only(self):
+        self.project(authority=[dict(action="defer", job=self.rootdir.name, task=self.task_id,
+                                     severity="M", mode="delegate")])
         self.report()
         self.book()
         path = self.folder / "reviews/api.v1.md"

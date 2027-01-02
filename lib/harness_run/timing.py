@@ -258,6 +258,8 @@ def observe(fd, args, job):
             except MissingFile:
                 brief = {}
             if "identity" in brief:
+                from .project import dispatch
+                dispatch(job, brief)
                 require(brief.get("launch") == "native" and brief.get("job") == job.job_id)
                 event["identity"] = brief["identity"]
     elif args.run is not None:

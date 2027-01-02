@@ -203,6 +203,12 @@ class Book:
         lines = ["Read harness:docs/runs.md, type_file and " + self.base + "task.md.",
                  "Follow output_mode. Write output last or return only the complete document.",
                  "Read task Answers. Reconcile surviving changes from superseded runs."]
+        if self.risks:
+            fields["obligations"] = old.get("obligations", self.risks) if old else self.risks
+            lines.append("Address listed obligations and preserve citations in planning and handoff.")
+        if self.chain:
+            fields["amendments"] = self.chain
+            lines.append("Apply amendments in order. Confirm applied_amendments and all rechecks.")
         if self.task == "000-plan":
             instructions = files.Source("orchestrator", path=os.path.join(
                 locations.HARNESS_REPO, "orchestrator.md")).read_bytes().decode()
@@ -298,6 +304,12 @@ class Book:
                 continue
             self.snapshot[brief["output"]] = data
             fields = frontmatter.parse_document(data)
+            if brief["run"] == "work" and fields["status"] == "complete":
+                try:
+                    project.confirm(self.chain, fields)
+                except HarnessError:
+                    failures.append((path, "failed", "error"))
+                    continue
             if fields["status"] == "halt":
                 failures.append((path, "halt", fields["halt_reason"]))
             else:
@@ -476,6 +488,9 @@ class Book:
         self.schedule = verification.validate(self.project.get("verification", []))
         self.maximum = self.limit("max_rounds", 3)
         self.inventory = list(self.audit.inventory(self.task))
+        boundary = project.boundary(self)
+        if boundary:
+            return boundary
         usage.reconcile(self.audit, self.inventory, self.job, identities_only=True)
         require(all((b["attempt"], b["round"]) <= (a, n) for _, b, _ in self.inventory),
                 "unexpected future brief")
