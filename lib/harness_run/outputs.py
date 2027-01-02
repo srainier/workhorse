@@ -21,6 +21,12 @@ def check_output(data, kind):
         fields = frontmatter.parse_document(data)
     except frontmatter.FrontmatterError as error:
         return False, "frontmatter: %s" % error
+    if kind == "work" and "checks" in fields:
+        from .evidence import checks, HarnessError
+        try:
+            checks(fields)
+        except HarnessError as error:
+            return False, str(error)
     status = fields.get("status")
     if status not in ("complete", "halt"):
         return False, "status: %s is not complete or halt" % show(status)

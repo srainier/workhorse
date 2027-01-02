@@ -37,7 +37,9 @@ def inspect(repo, paths):
     changed = set()
     # A killed writer can leave an untracked partial snapshot. Use exact
     # job paths in this case so Git never sweeps it into a directory add.
-    scratch = re.compile(re.escape(paths[0]) + r"/[.]timing[.]json[.]tmp-[0-9a-f]{12}")
+    scratch = re.compile(re.escape(paths[0]) + r"/(?:[.](?:timing|usage)[.]json|"
+                         r"tasks/[^/]+/attempts/[0-9]{2}/rounds/[0-9]{2}/[.]verification[.]json)"
+                         r"[.]tmp-[0-9a-f]{12}")
     entries = raw.split("\0")
     narrow = any(entry.startswith("?? ") and scratch.fullmatch(entry[3:]) for entry in entries)
     omitted = []

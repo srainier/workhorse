@@ -1,6 +1,7 @@
 """Read-only consistency checks on one job snapshot."""
 from collections import Counter
 from datetime import datetime
+import hashlib
 import os
 import re
 
@@ -85,8 +86,14 @@ class Audit:
                 break
         return numbers
 
-    def inventory(self, task):
-        base = "tasks/" + task + "/attempts"
+    def usage_inventory(self, task):
+        yield from self.inventory(task)
+        for name in self.names("tasks/" + task, optional=True):
+            if re.fullmatch(r"attempts.reset-\d{8}-\d{4,6}", name):
+                yield from self.inventory(task, name)
+
+    def inventory(self, task, attempts="attempts"):
+        base = "tasks/" + task + "/" + attempts
         for attempt in self.numbered(base, optional=True):
             rounds = base + "/" + attempt + "/rounds"
             for number in self.numbered(rounds):
@@ -227,6 +234,16 @@ class Audit:
             fields = {key: brief.get(key) for key in
                       ("reviewer", "provider", "model", "effort", "launch", "launch_reason")}
             fields.update(kind=brief.get("run"), result=result)
+            if "identity" in brief:
+                fields["identity"] = brief["identity"]
+                if result == "succeeded":
+                    try:
+                        raw = self.source(ref[:-9] + ".md").read_bytes()
+                        fields["sha256"] = hashlib.sha256(raw).hexdigest()
+                        if brief["run"] == "work":
+                            fields["checks"] = frontmatter.parse_document(raw).get("checks")
+                    except HarnessError as error:
+                        self.issue(path, str(error))
             for key, value in fields.items():
                 if entry.get(key) != value:
                     self.issue(path, key + " mismatch for " + show_path(ref))
@@ -259,6 +276,12 @@ class Audit:
         if imported and record is None:
             return
         expected = {p: (b, result) for p, b, result in self.inventory(task)}
+        from . import evidence
+        if not self.errors:
+            try:
+                evidence.inspect_task(self, row, expected)
+            except (HarnessError, KeyError, TypeError, ValueError, AttributeError) as error:
+                self.issue(path, str(error))
         final = set()
         if terminal or state == "running" or expected:
             final = self.evidence(row, expected)
@@ -339,6 +362,22 @@ class Audit:
             if row.get("status") == "running":
                 running.append(task)
             self.check_task(row, job)
+        if "archiving" in job:
+            self.issue("job.md", "unfinished supersession")
+        from . import evidence, usage
+        try:
+            if not self.errors:
+                active = [(p, b, r) for task in rows for p, b, r in self.inventory(task)]
+                usage.reconcile(self, active, None, identities_only=True)
+                tokens = {p: b.get("identity") for p, b, r in active if r == "succeeded"}
+                if any(tokens.get(p) != token for p, token in job.get("prepared", {}).items()):
+                    self.issue("job.md", "missing prepared launch")
+            if evidence.optional(self.source("usage.json")) is not None and not self.errors:
+                key = os.path.basename(os.path.dirname(os.path.dirname(self.root.rstrip("/"))))
+                key += "/" + os.path.basename(self.root.rstrip("/"))
+                usage.reconcile(self, [i for task in rows for i in self.usage_inventory(task)], key)
+        except (HarnessError, KeyError, TypeError, ValueError, AttributeError) as error:
+            self.issue("usage.json", str(error))
         current = job.get("current_task")
         if current is not None and (not isinstance(current, str) or current not in rows):
             self.issue("job.md", "unknown current_task")
