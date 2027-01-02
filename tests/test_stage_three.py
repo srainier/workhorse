@@ -72,6 +72,41 @@ class Project(support.RootCase):
         self.assertEqual(state["obligations"][key]["ref"], ref)
         self.assertEqual(len(state["decisions"]), 2)
 
+    def compete_with_gate(self, proposal):
+        def start(*args):
+            return subprocess.Popen([support.LAUNCHER, "project", "--job", self.job,
+                "--data-root", self.root, *args], text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        # Two requesters must converge on one pending event.
+        before = len(self.show()["decisions"])
+        args = ["--apply", json.dumps(proposal)]
+        requests = [start(*args) for _ in range(2)]
+        for request in requests:
+            request.communicate()
+            self.assertEqual(request.returncode, 1)
+        state = self.show()
+        self.assertEqual(len(state["decisions"]), before + 1)
+        request = state["pending"][self.rootdir.name]["id"]
+        self.owner(approval=request)
+        writers = [start(*args) for _ in range(2)]
+        reader = start("--gate", "release")
+        result, error = reader.communicate()
+        for writer in writers:
+            writer.communicate()
+        self.assertEqual(sorted(w.returncode for w in writers), [0, 1])
+        events = self.show()["decisions"]
+        self.assertEqual(len(events), before + 2)
+        applied = events[-1]["id"]
+        if reader.returncode == 0:
+            # The only eligible snapshot is after closure or before reopening.
+            expected = applied if proposal["action"] == "close" else request
+            self.assertEqual(json.loads(result)["head"], expected)
+        else:
+            self.assertIn("blocked by", error)
+            self.assertIn(proposal["id"], error)
+        return applied
+
     def test_successor(self):
         self.owner([self.rule()])
         self.defer()
@@ -94,10 +129,10 @@ class Project(support.RootCase):
         self.review("api", verified={key: revision})
         self.book()
         self.assertIn(key, (self.base / "record.md").read_text())
-        revision = self.approve(close)
+        revision = self.compete_with_gate(close)
         self.call("project", "--gate", "release")
         self.call("audit")
-        self.approve(dict(action="reopen", id=key, previous=revision, reason="reproduced"))
+        self.compete_with_gate(dict(action="reopen", id=key, previous=revision, reason="reproduced"))
         self.call("project", "--gate", "release", fail=True)
 
     def amendment(self):
@@ -309,7 +344,7 @@ class Project(support.RootCase):
         self.call("audit", fail=True)
 
     def test_competing_carries_and_updates(self):
-        rules = [self.rule(job="*"), self.rule("severity", job="*", severity="H")]
+        rules = [self.rule(job="*"), self.rule("severity", job="*", severity="*")]
         self.owner(rules)
         jobs = []
         for name in ("one", "two"):
