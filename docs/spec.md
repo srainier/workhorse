@@ -26,7 +26,7 @@ runtime (Claude Code or Codex). Where the two behave differently, this file desc
 5. **Everything is recorded.** Files are never deleted. They may be moved or renamed (e.g. a
    rejected attempt's output is archived, a halting run is superseded), but history is kept.
 6. **A plan is frozen while its job is running.** Nothing inside a job can change the plan.
-   A person, or an agent outside the job, may edit it while the job is halted.
+   After approval use §20 amendments even while halted. Keep original bytes.
 7. **Runs stay small.** Each run should fit in one focused session. Large work is split
    into tasks, not crammed into one run.
 8. **Settings are computed, not composed.** Provider, model, effort and launch method are
@@ -2177,8 +2177,11 @@ action, job, task, severity (C/H/M/L or -) and mode delegate or owner.
 Exact values or "*" match. Exactly one matching delegate allows action.
 Missing, owner-only, ambiguous or insufficient scope requires owner.
 Changes affecting gates and closure require owner regardless of rules.
-Review --show and set owner_approval to the exact pending event ID in
-project.md, then repeat the operation. Remove approval afterwards.
+Because §9 permits orchestrator writes to project.md, an unpinned rule
+set never delegates. In owner-maintained data-root config.md set
+authority_pins (project name to --show authority_sha256) after comparing
+the entire displayed authority list. Review --show and set owner_approval
+to the exact pending event ID in config.md, then repeat the operation. Remove approval afterwards.
 Changing rules invalidates approval. A changed proposal needs a new
 request. Use --apply '{"action":"withdraw","request":"ID"}' to abandon
 a pending request. Withdrawal never grants authority. Record rule set,
