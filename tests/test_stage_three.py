@@ -449,6 +449,19 @@ class Project(support.RootCase):
         self.assertEqual(len(self.show()["obligations"][key]["history"]), 2)
 
 
+    def test_multi_page_handoff(self):
+        from harness_run import project, files
+        item = dict(revision="a"*64, job="source", ref="review.md#H1", generation="b"*32,
+                    sha256="c"*64, severity="H", condition="é"*300000)
+        items = {str(i): item for i in range(3)}
+        pages = project.handoff_pages(items, "a"*64)
+        self.assertEqual(len(pages), 3)
+        recovered = {}
+        for path, data in pages.items():
+            self.assertLessEqual(len(data), files.MAX_FILE_BYTES)
+            recovered.update(json.loads(data))
+        self.assertEqual(items, recovered)
+
     def test_duplicate_batch(self):
         self.owner([self.rule()])
         self.roles.append(dict(self.roles[0], name="peer"))
@@ -476,8 +489,18 @@ class Project(support.RootCase):
             edge, = item["links"]
             self.assertIn(item["ref"], (edge["left"], edge["right"]))
         self.new_job("other")
-        head = self.report()["obligations"]["snapshot"]
+        risks = self.report()["obligations"]
+        head = risks["snapshot"]
         self.assertEqual(set(self.call("project", "--show", "--at", head)["handoff"]), set(items))
+        page = self.rootdir / "handoffs" / head / "1.json"
+        self.assertEqual(risks["pages"], 1)
+        self.assertEqual(set(json.loads(page.read_bytes())), set(items))
+        review, = self.book()
+        self.assertEqual(parse_document((self.rootdir / review).read_bytes())["obligations"], risks)
+        page.write_bytes(b"{}")
+        self.call("timing", "launch", "--source", "native", "--brief", review, fail=True)
+        self.call("audit", fail=True)
+        self.book(fail=True)
 
     def test_assignment_control_characters(self):
         self.owner([self.rule()])

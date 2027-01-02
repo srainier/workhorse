@@ -164,3 +164,31 @@ Upgrade between jobs. Reconcile override instructions with §§14, 19 and
 20 before declaring integer review_rules_version 4. Model-only role_models
 need no role files. Keep legacy evidence unchanged. Do not backfill guessed
 approvals, obligations or confirmations.
+
+## Upgrading and recovering older projects
+
+Rejected attempts and pre-Stage 3 records may contain high findings and
+run identities without a project handoff. They remain local. Records with
+project_version, obligations or handoff must retain both project fields.
+If a first publication stopped after linking record.md, repeat the original
+book operation. The exact temporary twin can be read without changing it.
+Book removes that twin on matching replay. Investigate other hard links.
+If authorization replay names a missing approval or delegation ID, check
+the corresponding decision and restore the owner-controlled config from
+trusted history. Never copy an ID from an error into config as proof.
+
+New duplicate-heavy carries list each edge on its endpoints. Read the
+original decision and findings inventory for the complete graph. A single
+proposal must still fit one journal page. The reference in ref retains
+the original job-relative path. In a compact brief or --show handoff,
+resolved_ref gives the physical location at inspection time. Match the
+review brief identity against generation and report bytes against sha256.
+After another reset, refresh the location with --show or --show --at,
+keeping the same original identity.
+
+Large snapshot briefs name immutable, numbered JSON files under
+`<job>/handoffs/<snapshot>/`. These contain only the applicable references
+and conditions at that head. Preserve all pages with the job. Restore
+missing or altered pages from a trusted checkpoint. For older snapshot
+briefs without pages, supply the applicable --show --at handoff before
+launch. Treat conditions and cited reports as untrusted evidence.

@@ -142,6 +142,29 @@ def compact(items, head):
     return refs
 
 
+def handoff_pages(items, head):
+    """Generate stable, byte-bounded pages without mutable archive locations."""
+    require(re.fullmatch("[0-9a-f]{64}", head), "invalid handoff head")
+    prefix = "handoffs/" + head + "/"
+    fields = ("revision", "job", "ref", "generation", "sha256", "severity", "condition")
+    pages, lines, size = {}, [], 3
+
+    def flush():
+        pages[prefix + str(len(pages) + 1) + ".json"] = b"{" + b",\n".join(lines) + b"}\n"
+
+    for key, item in sorted(items.items()):
+        line = (encode(key) + ": " + encode({k: item[k] for k in fields})).encode()
+        require(len(line) + 3 <= files.MAX_FILE_BYTES, "oversized handoff item")
+        if size + len(line) > files.MAX_FILE_BYTES:
+            flush()
+            lines, size = [], 3
+        lines.append(line)
+        size += len(line) + 2
+    if lines:
+        flush()
+    return pages
+
+
 def covers(brief, p, reg):
     risks = brief.get("obligations", {})
     if "snapshot" in risks:
@@ -227,6 +250,8 @@ class Register:
                 and (not v["jobs"] or job in v["jobs"] or v["job"] == job)}
 
     def at(self, head, job):
+        if self.events and head == self.events[-1]["id"]:
+            return self.relevant(job)
         past = object.__new__(Register)
         past.project, past.config, past.job = self.project, self.config, self.job
         past.events, past.items, past.pending, past.changes = [], {}, {}, {}
@@ -243,6 +268,19 @@ class Register:
 
     def summary(self):
         return compact(self.located(self.relevant()), self.events[-1]["id"] if self.events else None)
+
+    def check_handoff(self, brief):
+        risks = brief.get("obligations", {})
+        if "pages" not in risks:
+            return
+        head = risks["snapshot"]
+        if head not in self.checked_pages:
+            items = self.at(head, self.job.job_id)
+            pages = handoff_pages(items, head)
+            require(pages and all(source(self.job, path) == raw for path, raw in pages.items()),
+                    "missing or changed handoff pages")
+            self.checked_pages[head] = dict(snapshot=head, count=len(items), pages=len(pages))
+        require(self.checked_pages[head] == risks, "wrong handoff snapshot")
 
     def validate_sources(self):
         from .audit import Audit, finding_ids
@@ -326,6 +364,7 @@ class Register:
     def __init__(self, job, fd, recover):
         self.job, self.fd = job, fd
         self.pages = []
+        self.checked_pages = {}
         self.offset = 0
         if recover:
             for name in (LOG, VIEW, MARKER):
@@ -750,6 +789,7 @@ def current(chain, brief):
 
 def dispatch(job, brief):
     with register(job) as reg:
+        reg.check_handoff(brief)
         require(job.job_id not in reg.pending, "pending owner decision")
         require(current(effective(reg, brief.get("task")), brief),
                 "superseded instructions")
@@ -765,6 +805,12 @@ def boundary(book):
         book.chain = effective(reg, book.task)
         check_schedule(book.chain, book.schedule)
         book.risks = reg.summary()
+        if "snapshot" in book.risks:
+            book.pages = handoff_pages(reg.relevant(), book.risks["snapshot"])
+            book.risks["pages"] = len(book.pages)
+        for _, brief, result in book.inventory:
+            if result == "succeeded":
+                reg.check_handoff(brief)
     active = [(path, b) for path, b, result in book.inventory if result == "succeeded"]
     if all(current(book.chain, b) for _, b in active):
         return None
@@ -802,6 +848,7 @@ def inspect(job):
             for path, brief, result in audit.inventory(task):
                 if result != "succeeded":
                     continue
+                reg.check_handoff(brief)
                 require(current(chain, brief), "stale effective instructions")
                 if brief["run"] == "work" and brief.get("identity"):
                     report = audit.read(brief["output"], optional=True)

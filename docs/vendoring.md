@@ -283,3 +283,10 @@ the other job. Keep the owner approval history in config.md and commit
 that configuration separately before moving to another clone. After restoration compare ledger heads, run audit on each
 referenced job and project --show before resuming. Restore missing source
 history before using any gate. Git divergence requires owner reconciliation.
+
+Checkpoint refuses ignored files anywhere in a cited job, including an
+otherwise clean job outside --include-job. In other selected jobs it
+refuses ignored task files and Markdown, JSON and JSONL evidence, including
+numbered handoff pages. Move disposable caches out of the evidence tree
+or have the owner correct exclusions. Never force-add private data. Outside
+changes and unrelated ignored caches in uncited jobs still produce exit 4.

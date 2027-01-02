@@ -207,7 +207,14 @@ class Book:
         risks = old.get("obligations") if old else self.risks
         if risks:
             fields["obligations"] = risks
-            lines.append("For a snapshot read project --show --at HEAD using the snapshot ID. Address listed obligations and preserve citations in planning and handoff.")
+            if "pages" in risks:
+                if not old:
+                    self.staged.update(self.pages)
+                lines.append("Read handoffs/" + risks["snapshot"] + "/1.json through "
+                             + str(risks["pages"]) + ".json. Match original reports by generation."
+                             " Address listed obligations and preserve citations in planning and handoff.")
+            else:
+                lines.append("For a snapshot read project --show --at HEAD using the snapshot ID. Address listed obligations and preserve citations in planning and handoff.")
         if self.chain:
             fields["amendments"] = self.chain
             lines.append("Apply amendments in order. Confirm applied_amendments and all rechecks.")
@@ -327,6 +334,9 @@ class Book:
         # Persist the launch set only once. Individual brief files can precede
         # this update if preparation stopped halfway through the roster.
         self.unchanged()
+        for path, data in self.staged.items():
+            if path.startswith("handoffs/"):
+                put(self.fd, path, data)
         for path in paths:
             put(self.fd, path, self.staged[path])
         group = {p: self.read(p).read_frontmatter()["identity"] for p in paths}
