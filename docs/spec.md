@@ -1912,9 +1912,9 @@ Keep the existing launch, timing, owner resume and checkpoint protocols.
   evidence-backed transition. Wait for all launches before advancing.
   A returned brief is a request to reconcile status, never permission to
   launch a second copy. Use --interrupt TOKEN only after confirming a
-  missing native run stopped. Finish interrupted renames first. The brief
+  missing native run stopped. List multiple confirmed interruptions together. Finish interrupted renames first. The brief
   moves last. Keep its random identity across renames and never reuse it.
-  Use job directory flock for cooperating writers. Install identical-or-new
+  Use tasks directory flock for cooperating writers. Install identical-or-new
   briefs, record and verified plan copies before replacing job.md last.
   Replay from disk after lost responses. Stop for changed inputs or conflicts.
   Only advance the first ready task. Freeze roster and schedule on work.
@@ -1930,8 +1930,8 @@ Keep the existing launch, timing, owner resume and checkpoint protocols.
   role on reissue. Worker claims cannot close anything. Re-report remaining
   issues each round. Archive reset histories together, interpreting paths
   within that generation. Never match across resets by path alone.
-* New work briefs require checks, a list (possibly empty) of distinct
-  {command, revision, outcome, evidence}. Use passed, failed, blocked,
+* New completed work reports require checks, a list (possibly empty) of distinct
+  {command, revision, outcome, evidence}. Optional workspace slug scopes command uniqueness. Use passed, failed, blocked,
   unrun. Use unknown for unavailable revision, work.md for inline evidence
   or output/NAME relative to task for a short sanitized artifact. Record
   each workspace, dirty state and generated content identity in revision.
@@ -1941,7 +1941,7 @@ Keep the existing launch, timing, owner resume and checkpoint protocols.
   work and affected controls. Expand on changed boundaries.
 * project.md verification defaults to []. Entries specify id, phases
   ([review], [finish] or both), required boolean, seconds, optional lock,
-  kind (json or python) and file (one task output basename). Use isolated checks and installed suites below. Never interpret
+  kind (json, python or suite) and file (one task output basename). Use isolated checks and installed suites below. Never interpret
   reports as commands. Run before reviews and before accepting completion
   respectively. Retain verification.json per round with input digest,
   configuration, result and separate monotonic lock wait and execution
@@ -1963,7 +1963,7 @@ Keep the existing launch, timing, owner resume and checkpoint protocols.
 Use the launcher in §8 with these arguments (options shown in brackets).
 
 ```
-book --job DIR [--data-root ROOT] --orchestrator claude|codex [--no-native-effort] [--ambiguous] [--interrupt IDENTITY]
+book --job DIR [--data-root ROOT] --orchestrator claude|codex [--no-native-effort] [--ambiguous] [--interrupt IDENTITY[,IDENTITY...]] [--resume]
 findings --job DIR [--data-root ROOT] --task ID
 import-usage --job DIR [--data-root ROOT] --source NAME
 ```
@@ -2108,3 +2108,29 @@ including unmeasured ones. No CLI billing. Accept equivalent decimal
 amounts, preserve provenance across exports and prefer reported over
 estimated cost. Reject contradictory measurements. Use short reference
 slugs only for pricing basis, never raw logs or secrets.
+
+### 19.4 Review fixes and compatibility
+
+Version 3 roles should still include checks on halt when available. A valid
+halt always takes precedence. Validate completed work checks only for
+identified briefs. New work briefs use evidence_version 2 to distinguish
+the input and verification pins from earlier version 3 histories. Audit
+earlier completed jobs without retroactive claims. For a recorded but
+unpublished identified plan, archive the premature record and return to
+the same round for §14 review before copying. Keep manual recovery for
+legacy plans without identities. Treat dotted reviewer names as ordinary
+slugs except reserved .brief suffixes and archive delimiters.
+
+A prepared group must be quiescent before any changes. A missing required
+disposition retires that review and any dependent decision for reissue.
+An invalid review cannot supply a ruling. Preserve old evidence on resume.
+For changed contract or output conflicts, restore the reviewed inputs or
+have the owner reset the task. New attempts do not inherit approval.
+In findings, earlier open reports from replaced attempts are historical
+(rejected-attempt), never implicitly verified. Archives are keyed by
+attempts.reset-T and use their original citations inside that namespace.
+
+Missing usage is derived at import time. coverage maps current native
+brief paths to identity and status. unknown counts unmeasured briefs plus
+unmatched rows, with unmatched also reported separately. A measurement
+can be partial. Omitted categories and null price remain unknown.
