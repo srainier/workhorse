@@ -196,7 +196,10 @@ class Audit:
         if not rounds:
             if not running or current != (1, 1):
                 self.issue("tasks/" + task + "/attempts", "no run briefs found")
-        elif max(rounds) != current:
+        elif max(rounds) != current and not (
+                running and row.get("awaiting_work") is True and current in (
+                    (max(rounds)[0], max(rounds)[1] + 1), (max(rounds)[0] + 1, 1))
+                and any(b.get("identity") for b, _ in expected.values())):
             self.issue("tasks/" + task, "latest run disagrees with job.md attempt or round")
         for attempt, number in sorted(rounds):
             folder = "tasks/%s/attempts/%02d/rounds/%02d" % (task, attempt, number)
@@ -242,6 +245,10 @@ class Audit:
                         fields["sha256"] = hashlib.sha256(raw).hexdigest()
                         if brief["run"] == "work":
                             fields["checks"] = frontmatter.parse_document(raw).get("checks")
+                            from .evidence import optional, load
+                            log = optional(self.source(ref[:-len("work.brief.md")] + "verification.json"))
+                            if "verification" in entry or brief.get("evidence_version") == 2:
+                                fields["verification"] = load(log) if log else []
                     except HarnessError as error:
                         self.issue(path, str(error))
             for key, value in fields.items():
@@ -293,6 +300,16 @@ class Audit:
                            ("attempts", "attempt"), ("rounds", "round")):
             if key not in record or record[key] != row.get(field):
                 self.issue(path, key + " disagrees with job.md")
+        if "contract_sha256" in record:
+            from . import snapshots
+            try:
+                pins = snapshots.inputs(self, "tasks/" + task + "/")
+                if any(record.get(k) != v for k, v in pins.items()):
+                    self.issue(path, "approved inputs changed")
+                if not all(b.get("identity") for b, _ in expected.values()):
+                    self.issue(path, "missing brief identity")
+            except (HarnessError, OSError, KeyError, ValueError, TypeError) as error:
+                self.issue(path, str(error))
         if "runs" in record:
             self.history(path, expected, record["runs"])
         refs = record.get("carried_findings")

@@ -1,5 +1,6 @@
 """Import one normalized, exclusive usage snapshot per native launch."""
 import re
+from decimal import Decimal
 
 from . import files, locations, timing
 from .evidence import encode, load, optional, put, require
@@ -21,8 +22,29 @@ def validate(row, job):
         require(isinstance(cost, dict) and set(cost) == {"kind", "amount", "currency", "basis"}
                 and all(isinstance(v, str) and v.strip() for v in cost.values())
                 and cost["kind"] in ("reported", "estimated")
+                and locations.SLUG.fullmatch(cost["basis"])
                 and re.fullmatch("[A-Z]{3}", cost["currency"])
                 and re.fullmatch(r"(0|[1-9]\d{0,16})(\.\d{1,12})?", cost["amount"]), "invalid cost")
+
+
+def combine(old, new):
+    if not old or not new:
+        return old or new
+    require(old["currency"] == new["currency"], "contradictory currency")
+    if old["kind"] != new["kind"]:
+        return old if old["kind"] == "reported" else new
+    require(Decimal(old["amount"]) == Decimal(new["amount"]), "contradictory cost")
+    return old
+
+
+def dispatches(fd, key):
+    from . import fsafe
+    raw, error = fsafe.read_at(fd, timing.FILE, timing.LIMIT)
+    require(error in (None, "missing"), "unreadable dispatch receipts")
+    events = load(raw) if raw is not None else []
+    timing.replay(events, key)
+    return {e["run"]: e for e in events if e["event"] == "launch"
+            and e["source"] == "native" and "identity" in e}
 
 
 def reconcile(audit, inventories, job, fd=None, source=None, identities_only=False):
@@ -47,7 +69,22 @@ def reconcile(audit, inventories, job, fd=None, source=None, identities_only=Fal
     key = job.project + "/" + job.job_id if source else job
     unknown = 0
     paths = {}
+    receipts = None
     for index, row in list(ledger.items()) + [(None, r) for r in incoming]:
+        require(isinstance(row, dict), "invalid usage row")
+        row = dict(row)
+        sources = row.pop("sources", []) if index is not None else []
+        require(isinstance(sources, list) and all(isinstance(v, str)
+                and locations.SLUG.fullmatch(v) for v in sources), "invalid sources")
+        if index is None and "run" in row:
+            require("identity" not in row, "use run or identity")
+            run = row.pop("run")
+            require(isinstance(run, str) and timing.TOKEN.fullmatch(run), "invalid dispatch token")
+            if receipts is None:
+                receipts = dispatches(fd, key)
+            receipt = receipts.get(run)
+            require(not receipt or receipt["brief"] == row.get("brief"), "wrong dispatch path")
+            row["identity"] = receipt["identity"] if receipt else None
         validate(row, key)
         token = row["identity"]
         require(index is None or index == token, "wrong ledger key")
@@ -63,13 +100,24 @@ def reconcile(audit, inventories, job, fd=None, source=None, identities_only=Fal
         row = dict(row, brief=original)
         paths[token] = path
         prior = ledger.get(token, row)
-        require(prior["source"] == row["source"] and all(prior["tokens"].get(k, n) == n
-                for k, n in row["tokens"].items()) and
-                (not prior["cost"] or not row["cost"] or prior["cost"] == row["cost"]),
+        require(all(prior["tokens"].get(k, n) == n for k, n in row["tokens"].items()),
                 "contradictory usage")
-        ledger[token] = dict(row, tokens={**prior["tokens"], **row["tokens"]},
-                             cost=prior["cost"] or row["cost"])
+        provenance = sorted(set(sources + prior.get("sources", []) +
+                                [prior["source"], row["source"]]))
+        ledger[token] = dict(row, source=provenance[0], tokens={**prior["tokens"], **row["tokens"]},
+                             cost=combine(prior["cost"], row["cost"]))
+        if len(provenance) > 1:
+            ledger[token]["sources"] = provenance
     require(not audit.errors, ", ".join(audit.errors))
     if source:
         put(fd, "usage.json", encode(ledger).encode(), old)
-    return dict(paths=paths, unknown=unknown, observations=len(ledger))
+    coverage = {}
+    for path, brief, _ in inventories:
+        if brief.get("launch") == "native":
+            token = brief.get("identity")
+            measured = ledger.get(token, {})
+            status = "measured" if measured.get("tokens") or measured.get("cost") else "unknown"
+            coverage[path] = dict(identity=token, status=status)
+    missing = sum(item["status"] == "unknown" for item in coverage.values())
+    return dict(paths=paths, unknown=missing + unknown, unmatched=unknown,
+                coverage=coverage, observations=len(ledger))

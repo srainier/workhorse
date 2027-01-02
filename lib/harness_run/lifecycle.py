@@ -178,6 +178,16 @@ def _reason(error):
     return str(error)
 
 
+def _identified_work(dir_fd, name, kind):
+    if kind != "work":
+        return False
+    raw, _ = fsafe.read_at(dir_fd, name + ".brief.md", 1024 * 1024)
+    try:
+        return bool(raw and frontmatter.parse_document(raw).get("identity"))
+    except HarnessError:
+        return False
+
+
 def _brief_provider(dir_fd, name):
     data, _ = fsafe.read_at(dir_fd, name + ".brief.md", 256 * 1024)
     if data is None:
@@ -717,7 +727,8 @@ class Supervisor:
             if problem == "missing":
                 return False, "the run wrote no output file %s" % target
             return False, "the output file %s is %s" % (target, problem)
-        ok, why = outputs.check_output(data, self.kind)
+        ok, why = outputs.check_output(
+            data, self.kind, _identified_work(self.dir_fd, self.name, self.kind))
         if not ok:
             return False, "the output file %s is not valid: %s" % (target, why)
         return True, why
@@ -874,7 +885,7 @@ def _classify(brief, dir_fd, cli_fd, name, kind, directory):
             return Report(brief, FAILED, category=events.INVALID_OUTPUT,
                           message="status.json says succeeded, but the output file is %s"
                           % problem, **common)
-        ok, why = outputs.check_output(data, kind)
+        ok, why = outputs.check_output(data, kind, _identified_work(dir_fd, name, kind))
         if not ok:
             return Report(brief, FAILED, category=events.INVALID_OUTPUT,
                           message="status.json says succeeded, but the output file is no "
