@@ -2181,7 +2181,7 @@ Because §9 permits orchestrator writes to project.md, an unpinned rule
 set never delegates. In owner-maintained data-root config.md set
 authority_pins (project name to --show authority_sha256) after comparing
 the entire displayed authority list. Review --show and set owner_approval
-to the exact pending event ID in config.md, then repeat the operation. Remove approval afterwards.
+to the exact pending event ID in config.md, then repeat the operation. Retain the approved request in owner_approvals before clearing the active approval.
 Changing rules invalidates approval. A changed proposal needs a new
 request. Use --apply '{"action":"withdraw","request":"ID"}' to abandon
 a pending request. Withdrawal never grants authority. Record rule set,
@@ -2242,6 +2242,48 @@ at dispatch and at completion. Gate and audit verify source brief, report,
 applicable decider report and closure observation hashes, including reset
 archives. Gate also compares recorded source obligation IDs in completed
 and archived task records against the register so losing both files while
-retaining job records fails closed. Checkpoint must refuse unsaved changes
-to another job cited by a project decision. Keep the project lock local to
+retaining job records fails closed. Checkpoint must include unsaved cited evidence through explicit same-branch job selection or refuse. Keep the project lock local to
 inspection and local commit, releasing it before network access.
+
+### 20.6 Review corrections and migration
+
+These refinements govern §20.1–5. Machine evidence under projects/ is
+writable by native runs. Never treat a self-consistent hash chain as
+authority. For each owner event verify the request ID against owner_approval
+or retained owner_approvals in owner-controlled config.md. Preserve approval
+IDs there permanently. For delegation verify the active project pin on new
+actions and replay. To retire a pin retain exact previously authorized
+delegate event IDs under delegation_history in config.md. A retired rule
+digest alone never authorizes another proposal. Owner withdrawal requires
+the request ID in owner_withdrawals and an explicit reason. Pending reopen
+requests block affected milestones. Bind severity delegation to the source
+job and task. Configuration must be protected operationally wherever §9
+cannot enforce isolation. Rollback of all matching evidence remains outside
+local detection. Never automatically bless old unanchored decisions.
+
+Group a task's new carries into one proposal. Every member must pass its
+own scope check for delegation. Any missing authority requests one owner
+decision on the complete set. Halt running jobs for needs-human on request.
+A failed lock acquisition is retryable and must never create a halt.
+Reserve decisions.md and obligations.md for machine evidence. Preserve
+legacy prose under a different name before upgrading.
+
+Keep model-authored decisions in their original job files, cited by digest.
+Escape forbidden characters at the frontmatter boundary. Emit bounded
+risk summaries and use an immutable journal head reference for large
+inventories. Preserve versioned record fields. Check records for loss on
+inspection, preparation, gate, dispatch and checkpoint. Segment long
+histories into immutable content-addressed pages. Oversized projections
+may reference the exact journal head and full map digest. Recover only
+matching interrupted installation links. Preserve pages in checkpoints.
+On a vendored checkpoint allow explicit --include-job PATH (repeatable)
+for other same-project jobs on the approved branch. Requests and withdrawals
+are not source citations. Reject register deletion and ignored history.
+
+Require a final independent implementation review with exact verified
+revision in the assigned job. Reject plan reviews and unresolved critical
+or high peer disagreement. Surface missing milestones alongside missing
+jobs or owners. Return unassigned IDs with gate results. An amendment with
+replace_checks true requires explicit owner authorization and a nonempty
+replacement required schedule. Its new pins supersede earlier required
+schedule pins only. Keep all prior amendment history and work rechecks.
