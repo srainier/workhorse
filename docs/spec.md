@@ -2324,3 +2324,13 @@ leaves the brief unconsumed. A checkpoint must refuse ignored evidence
 in cited jobs even outside the selected set, and ignored machine records
 in selected jobs. Never force-add ignored paths. Unrelated ignored caches
 in uncited jobs still follow the partial checkpoint policy.
+
+For new snapshot briefs, book supplies the bounded references as immutable
+job-local JSON pages in handoffs/HEAD/1.json through N.json before publishing
+a brief with obligations.pages = N. Each page maps ID to revision, origin
+job, original ref, generation, digest, severity and condition. Exclude mutable
+resolved paths from these pages. Locate the original generation under attempts
+or attempts.reset-* by matching the review brief identity. Verify page bytes
+against the exact journal snapshot at dispatch, bookkeeping and audit. The
+pages are evidence within the checkpoint job scope. Existing snapshot briefs
+without pages continue to use the orchestrator-supplied handoff.
